@@ -1,0 +1,1244 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Meus Projetos</title>
+<script>
+  // Aplica o tema antes de desenhar a página, para não piscar na abertura.
+  try { document.documentElement.dataset.tema = localStorage.getItem('kanban.tema') || 'padrao'; } catch {}
+</script>
+<style>
+/* ===== TEMAS ===== */
+:root {
+  color-scheme: light;
+  --fundo: linear-gradient(165deg, #34524a 0%, #263f37 55%, #1e332c 100%);
+  --fundo-base: #263f37;
+  --giz: #f3f5ee;
+  --giz-suave: #c9d6cd;
+  --linha: rgb(255 255 255 / .2);
+  --coluna: rgb(0 0 0 / .17);
+  --coluna-alvo: rgb(255 255 255 / .13);
+  --papel: #fbf8ef;
+  --tinta: #22302a;
+  --tinta-suave: #53625a;
+  --papel-linha: #d9d5c6;
+  --campo: #ffffff;
+  --campo-borda: #7b8981;
+  --perigo: #ad1f2b;
+  --destaque: #f6d765;
+  --destaque-tinta: #22302a;
+  --azul: #acd5f6;
+  --verde: #b6e4a3;
+  --amarelo: #ffe76e;
+  --laranja: #ffb25c;
+  --vermelho: #d5172a;
+}
+:root[data-tema='escuro'] {
+  color-scheme: dark;
+  --fundo: linear-gradient(165deg, #232427 0%, #1a1b1d 60%, #151617 100%);
+  --fundo-base: #1a1b1d;
+  --giz: #ebebe8;
+  --giz-suave: #b0b4b6;
+  --linha: rgb(255 255 255 / .15);
+  --coluna: rgb(255 255 255 / .045);
+  --coluna-alvo: rgb(255 255 255 / .11);
+  --papel: #282a2d;
+  --tinta: #ececea;
+  --tinta-suave: #b3b7ba;
+  --papel-linha: #43464a;
+  --campo: #1b1c1e;
+  --campo-borda: #7a7f84;
+  --perigo: #ff9a9a;
+  --azul: #93c1e6;
+  --verde: #9fd08c;
+  --amarelo: #ecd35f;
+  --laranja: #f0a04c;
+}
+
+/* ===== BASE ===== */
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  min-height: 100dvh;
+  color: var(--giz);
+  background: var(--fundo) fixed var(--fundo-base);
+  font: 1rem/1.5 system-ui, 'Segoe UI', Roboto, sans-serif;
+}
+h1, h2, h3, p { margin: 0; }
+h1, h2, .coluna h3 { font-family: 'Segoe Print', 'Chalkboard SE', 'Bradley Hand', 'Comic Neue', cursive; line-height: 1.35; }
+button, input, select, textarea { font: inherit; }
+:focus-visible { outline: 3px solid var(--destaque); outline-offset: 2px; }
+.papel :focus-visible { outline-color: #2f7fd0; }
+@media (prefers-reduced-motion: no-preference) {
+  .postit, .botao, .projeto { transition: background-color .15s, box-shadow .15s, transform .15s; }
+}
+
+.botao {
+  min-height: 2.5rem;
+  padding: .4rem .9rem;
+  border: 1px solid var(--linha);
+  border-radius: .4rem;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.botao:hover { background: rgb(128 128 128 / .2); }
+.botao:disabled { opacity: .55; cursor: not-allowed; }
+.botao.principal { border-color: transparent; color: var(--destaque-tinta); background: var(--destaque); font-weight: 600; }
+.botao.principal:hover { filter: brightness(1.06); }
+.papel .botao:not(.principal) { border-color: var(--campo-borda); }
+.papel .botao.perigo { border-color: currentColor; color: var(--perigo); }
+
+/* ===== TOPO ===== */
+.topo { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .75rem 1.25rem .25rem; }
+.topo h1 { flex: 1 1 auto; font-size: 1.35rem; }
+.sinc { min-height: 2.25rem; padding: .2rem .6rem; border: 0; border-radius: .4rem; color: var(--giz-suave); background: none; font-size: .875rem; cursor: pointer; }
+.sinc:hover { color: var(--giz); }
+.sinc::before { content: ''; display: inline-block; width: .6rem; height: .6rem; margin-right: .45rem; border-radius: 50%; background: var(--verde); }
+.sinc[data-estado='sincronizando']::before { background: var(--amarelo); }
+.sinc[data-estado='erro'] { color: #fff; background: var(--vermelho); font-weight: 600; }
+.sinc[data-estado='erro']::before { background: #fff; }
+.acoes { display: flex; flex-wrap: wrap; gap: .25rem; }
+.acoes .botao { padding: .3rem .65rem; border-color: transparent; color: var(--giz-suave); font-size: .875rem; }
+.acoes .botao:hover { color: var(--giz); }
+
+.barra { display: flex; align-items: center; gap: .75rem; padding: .5rem 1.25rem; border-bottom: 1px solid var(--linha); }
+.barra > .botao { flex: none; }
+.projetos { display: flex; flex: 1; gap: .4rem; min-width: 0; padding: .3rem; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--giz-suave) transparent; }
+.projeto {
+  flex: none;
+  max-width: 16rem;
+  min-height: 2.5rem;
+  padding: .3rem .9rem;
+  overflow: hidden;
+  border: 1px solid var(--linha);
+  border-radius: .4rem;
+  color: var(--giz);
+  background: var(--coluna);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.projeto:hover { background: var(--coluna-alvo); }
+.projeto[aria-current] { border-color: var(--giz); color: var(--fundo-base); background: var(--giz); font-weight: 600; }
+
+.abas { display: flex; gap: .25rem; padding: .5rem 1.25rem 0; overflow-x: auto; }
+.aba { flex: none; min-height: 2.75rem; padding: .4rem .8rem; border: 0; border-bottom: 3px solid transparent; color: var(--giz-suave); background: none; cursor: pointer; }
+.aba:hover { color: var(--giz); }
+.aba:focus-visible { outline-offset: -3px; }
+.aba[aria-current] { border-color: var(--destaque); color: var(--giz); font-weight: 600; }
+
+main { padding: 1rem 1.25rem 4rem; }
+.vazio { max-width: 32rem; margin: 14vh auto 0; text-align: center; }
+.vazio h2 { margin-bottom: .5rem; font-size: 1.6rem; }
+.vazio p { margin-bottom: 1.5rem; color: var(--giz-suave); }
+
+/* ===== FORMULÁRIOS ===== */
+.papel { border-radius: .5rem; color: var(--tinta); background: var(--papel); }
+.campo { display: block; margin-bottom: 1rem; }
+.campo > span { display: block; margin-bottom: .25rem; font-weight: 600; }
+.ajuda { color: var(--tinta-suave); font-size: .9rem; }
+input:not([type='radio'], [type='checkbox']), select, textarea {
+  width: 100%;
+  min-height: 2.6rem;
+  padding: .5rem .7rem;
+  border: 1px solid var(--campo-borda);
+  border-radius: .35rem;
+  color: var(--tinta);
+  background: var(--campo);
+}
+textarea { display: block; min-height: 5.5rem; resize: vertical; field-sizing: content; max-height: 60vh; }
+
+/* ===== IDEIAS ===== */
+.ideias { display: grid; grid-template-columns: minmax(16rem, 22rem) 1fr; gap: 1.25rem; align-items: start; max-width: 76rem; }
+.ideias form { padding: 1.25rem; }
+.lista { display: grid; gap: .75rem; margin: 0; padding: 0; list-style: none; }
+.ideia { padding: 1rem 1.25rem; }
+.ideia h3 { font-size: 1.05rem; overflow-wrap: anywhere; }
+.ideia .texto { margin: .35rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ideia .linha { margin-top: .75rem; }
+.linha { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.selo { padding: .15rem .6rem; border: 1px solid currentColor; border-radius: .3rem; font-size: .875rem; font-weight: 600; }
+.dica { padding: 1.5rem; border: 1px dashed var(--linha); border-radius: .5rem; color: var(--giz-suave); }
+
+/* ===== CONCEPÇÃO ===== */
+.concepcao { max-width: 56rem; padding: 1.5rem; }
+.concepcao section + section { margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid var(--papel-linha); }
+.concepcao h2 { margin-bottom: .75rem; font-size: 1.15rem; }
+.dupla { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; }
+.historia { display: grid; grid-template-columns: repeat(3, 1fr) auto; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+.historia .campo { margin: 0; }
+.backlog { margin: 1rem 0; padding: 0; list-style: none; }
+.backlog li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem 0; border-top: 1px solid var(--papel-linha); }
+.backlog .nome { flex: 1 1 12rem; overflow-wrap: anywhere; }
+.backlog select { width: auto; }
+.novo-item { display: flex; gap: .5rem; }
+.novo-item input { flex: 1; min-width: 0; }
+.rodape { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .75rem; }
+
+/* ===== KANBAN ===== */
+.ferramentas { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; margin-bottom: 1rem; }
+.ferramentas label { display: flex; align-items: center; gap: .5rem; min-height: 2.5rem; cursor: pointer; }
+.ferramentas input { width: 1.15rem; height: 1.15rem; accent-color: var(--destaque); }
+.quadro { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .9rem; }
+.coluna { min-height: 55vh; padding: .75rem; border: 1px solid var(--linha); border-radius: .5rem; background: var(--coluna); }
+.coluna.alvo { border-color: var(--giz); background: var(--coluna-alvo); }
+.coluna header { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; margin-bottom: .75rem; }
+.coluna h3 { font-size: 1.05rem; }
+.coluna .total { color: var(--giz-suave); }
+.coluna .sem-itens { color: var(--giz-suave); font-size: .9rem; }
+
+.postit { padding: .8rem .85rem .5rem; border-radius: .15rem .15rem .9rem .15rem; color: #1d1f1e; box-shadow: 0 2px 5px rgb(0 0 0 / .3); overflow-wrap: anywhere; }
+.postit[draggable='true'] { cursor: grab; }
+.postit.arrastando { opacity: .45; }
+.postit h4 { margin: 0; font-size: 1rem; line-height: 1.35; }
+.postit .texto { margin-top: .3rem; font-size: .925rem; white-space: pre-wrap; }
+.postit .detalhe { margin-bottom: .2rem; font-size: .8125rem; font-weight: 600; }
+.postit .linha { gap: .1rem; margin-top: .5rem; }
+.postit .linha .botao { min-width: 2.5rem; padding: .2rem .5rem; border-color: transparent; font-size: .875rem; }
+.postit .linha .botao:hover:not(:disabled) { background: rgb(0 0 0 / .13); }
+.postit .linha .botao:disabled { opacity: .3; }
+.postit .mover { font-size: 1.1rem !important; font-weight: 700; }
+.postit :focus-visible { outline-color: currentColor; outline-offset: -2px; }
+.empurra { margin-left: auto; }
+
+.cor-azul { background: var(--azul); }
+.cor-verde { background: var(--verde); }
+.cor-amarelo { background: var(--amarelo); }
+.cor-laranja { background: var(--laranja); }
+.cor-vermelho { background: var(--vermelho); }
+.postit.cor-vermelho, .cor.cor-vermelho { color: #fff; }
+
+/* ===== JANELAS ===== */
+dialog { width: min(34rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); padding: 1.5rem; border: 1px solid var(--papel-linha); overflow-y: auto; }
+dialog::backdrop { background: rgb(0 0 0 / .6); }
+dialog h2 { margin-bottom: 1rem; font-size: 1.25rem; overflow-wrap: anywhere; }
+dialog .rodape { justify-content: flex-end; margin-top: 1.25rem; }
+fieldset { margin: 0; padding: 0; border: 0; }
+legend { margin-bottom: .25rem; padding: 0; font-weight: 600; }
+.cores { display: grid; gap: .5rem; padding: .25rem; }
+.cor { display: flex; align-items: center; gap: .6rem; min-height: 2.5rem; padding: .3rem .75rem; border-radius: .3rem; color: #1d1f1e; color-scheme: light; cursor: pointer; }
+.cor:has(:checked) { font-weight: 700; outline: 3px solid var(--tinta); outline-offset: 1px; }
+.cor input { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: currentColor; }
+
+/* ===== BLOQUEIO E AVISOS ===== */
+.bloqueio { display: grid; place-items: center; min-height: 100dvh; padding: 1rem; }
+.bloqueio form { width: min(22rem, 100%); padding: 2rem; }
+.bloqueio h1 { margin-bottom: 1rem; font-size: 1.5rem; }
+.bloqueio .botao { width: 100%; }
+.erro { min-height: 1.5rem; margin-bottom: .5rem; color: var(--perigo); font-weight: 600; }
+#aviso { position: fixed; bottom: 1.25rem; left: 50%; z-index: 5; max-width: calc(100vw - 2rem); padding: .65rem 1.1rem; border-radius: .4rem; color: #1d1f1e; background: #f3f5ee; box-shadow: 0 4px 16px rgb(0 0 0 / .4); transform: translateX(-50%); }
+#aviso:empty { display: none; }
+
+/* ===== TABLET E CELULAR ===== */
+@media (max-width: 900px) {
+  .quadro { display: flex; margin: 0 -1rem; padding: 0 1rem .75rem; overflow-x: auto; scroll-padding: 0 1rem; scroll-snap-type: x mandatory; }
+  .coluna { flex: 0 0 min(84vw, 20rem); scroll-snap-align: start; }
+  .postit .linha .botao { min-height: 2.75rem; min-width: 2.75rem; }
+  .topo, .barra, .abas { padding-left: 1rem; padding-right: 1rem; }
+  main { padding-left: 1rem; padding-right: 1rem; }
+  .historia { grid-template-columns: 1fr; }
+}
+@media (max-width: 700px) {
+  .ideias, .dupla { grid-template-columns: minmax(0, 1fr); }
+  .concepcao { padding: 1.1rem; }
+  .barra { flex-direction: column; align-items: stretch; gap: .4rem; }
+  .projetos { flex: none; }
+  .topo { padding-bottom: 0; }
+  .acoes { flex: 1 0 100%; justify-content: space-between; gap: 0; margin: 0 -.2rem; }
+  .acoes .botao { padding: .3rem .2rem; font-size: .78rem; }
+  .aba { flex: 1 1 0; padding: .4rem .25rem; font-size: .925rem; line-height: 1.25; }
+}
+</style>
+</head>
+<body>
+
+<div id="bloqueio" class="bloqueio" hidden>
+  <form id="formPin" class="papel">
+    <h1>Meus Projetos</h1>
+    <label class="campo"><span>Digite seu PIN</span>
+      <input id="pin" type="password" autocomplete="off" aria-describedby="erroPin" required /></label>
+    <p id="erroPin" class="erro" role="alert"></p>
+    <button id="entrar" class="botao principal">Entrar</button>
+  </form>
+</div>
+
+<div id="sistema" hidden>
+  <header class="topo">
+    <h1>Meus Projetos</h1>
+    <button id="sinc" class="sinc" type="button"></button>
+    <div class="acoes">
+      <button id="exportar" class="botao" type="button">Exportar Backup</button>
+      <button id="importar" class="botao" type="button">Importar Backup</button>
+      <button id="tema" class="botao" type="button"></button>
+      <button id="bloquear" class="botao" type="button">Bloquear</button>
+      <input id="arquivo" type="file" accept=".json,application/json" aria-label="Arquivo de backup" hidden />
+    </div>
+  </header>
+  <div class="barra">
+    <button id="novoProjeto" class="botao principal" type="button">+ Novo Projeto</button>
+    <nav id="projetos" class="projetos" aria-label="Projetos"></nav>
+  </div>
+  <nav id="abas" class="abas" aria-label="Seções do projeto"></nav>
+  <main id="conteudo"></main>
+</div>
+
+<dialog id="janela" class="papel" aria-labelledby="tituloJanela"></dialog>
+<div id="aviso" role="status"></div>
+
+<script>
+'use strict';
+
+// ===== CONFIGURAÇÃO =====
+
+// Endereço do Apps Script publicado (termina em /exec). O PIN nunca fica neste arquivo.
+const API_URL = 'https://script.google.com/macros/s/AKfycbwjvM9HneQiFc5VhHPA045Jln17xWrdHLps8xPgMKTE3_ZrdMNIA4IDlaDYJPYYCcJJ/exec';
+
+const COLUNAS = [
+  { id: 'Backlog', nome: 'Backlog / A Fazer' },
+  { id: 'Em Andamento', nome: 'Em Andamento' },
+  { id: 'Revisão', nome: 'Revisão / Teste' },
+  { id: 'Concluído', nome: 'Concluído' },
+];
+
+// Da menos para a mais urgente.
+const URGENCIAS = [
+  { id: 'Azul', nome: 'Baixa / Sem pressa' },
+  { id: 'Verde', nome: 'Normal / Planejado' },
+  { id: 'Amarelo', nome: 'Atenção / Média' },
+  { id: 'Laranja', nome: 'Alta / Prioridade' },
+  { id: 'Vermelho', nome: 'Urgente / Crítico' },
+];
+const URGENCIA_PADRAO = 'Verde';
+
+const ABAS = [
+  { id: 'ideias', nome: 'Banco de Ideias' },
+  { id: 'concepcao', nome: 'Concepção e Requisitos' },
+  { id: 'kanban', nome: 'Quadro Kanban' },
+];
+
+const CHAVES = { dados: 'kanban.dados', tela: 'kanban.tela', tema: 'kanban.tema', pin: 'kanban.pin', pendentes: 'kanban.pendentes', nuvem: 'kanban.nuvem' };
+const TIPOS = ['projetos', 'ideias', 'tarefas'];
+
+// Mesmos nomes das colunas da planilha.
+const CAMPOS_PROJETO = [
+  'nome', 'tipo', 'problema', 'objetivo', 'personas', 'userStories',
+  'requisitosFuncionais', 'requisitosNaoFuncionais', 'status',
+];
+
+// ===== FUNÇÕES DE APOIO =====
+
+const $ = (id) => document.getElementById(id);
+
+/** Cria um elemento. O conteúdo entra sempre como texto, nunca como HTML. */
+function el(tag, props = {}, ...filhos) {
+  const no = document.createElement(tag);
+  for (const [nome, valor] of Object.entries(props)) {
+    if (valor === undefined || valor === null || valor === false) continue;
+    if (nome.startsWith('on')) no.addEventListener(nome.slice(2), valor);
+    else if (nome === 'value') no.value = valor;
+    else no.setAttribute(nome, valor === true ? '' : valor);
+  }
+  no.append(...filhos.flat().filter((filho) => filho !== null && filho !== false));
+  return no;
+}
+
+/** "foco" identifica o botão para devolver o foco a ele quando a tela é redesenhada. */
+const botao = (texto, onclick, { classe = '', foco, ...resto } = {}) =>
+  el('button', { type: 'button', class: 'botao ' + classe, 'data-foco': foco, onclick, ...resto }, texto);
+
+const campo = (rotulo, controle) => el('label', { class: 'campo' }, el('span', {}, rotulo), controle);
+
+const texto = (valor) => (typeof valor === 'string' || typeof valor === 'number' ? String(valor) : '');
+const novoId = () => crypto.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
+const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+
+function hoje() {
+  const d = new Date();
+  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+}
+const dataBr = (data) => data.slice(0, 10).split('-').reverse().join('/');
+
+let relogioAviso;
+function avisar(mensagem) {
+  $('aviso').textContent = mensagem;
+  clearTimeout(relogioAviso);
+  relogioAviso = setTimeout(() => ($('aviso').textContent = ''), 4500);
+}
+
+// ===== DADOS =====
+
+let dados = { projetos: [], ideias: [], tarefas: [] };
+let espelho = new Map(); // Última versão gravada de cada item, para descobrir o que mudou.
+let tela = { projetoId: '', aba: 'kanban', todos: false };
+let idArrastado = null; // Post-it que está sendo arrastado.
+
+/** Aceita só o formato esperado, venha do navegador ou de um backup. Devolve null se não servir. */
+function normalizar(bruto) {
+  if (!bruto || !TIPOS.every((nome) => Array.isArray(bruto[nome]))) return null;
+
+  const validos = (lista, exigido) => {
+    const vistos = new Set();
+    return lista.filter((item) => {
+      const id = texto(item?.id);
+      if (!id || vistos.has(id) || !texto(item[exigido]).trim()) return false;
+      vistos.add(id);
+      return true;
+    });
+  };
+  const urgencia = (valor) => (URGENCIAS.some((u) => u.id === valor) ? valor : URGENCIA_PADRAO);
+
+  // A API devolve como lista um texto que por acaso seja JSON válido, como "[1]".
+  const textoOuLista = (valor) => (valor && typeof valor === 'object' ? JSON.stringify(valor) : texto(valor));
+  // Um backlog digitado direto na planilha vira um item por linha.
+  const itensBacklog = (p) => (Array.isArray(p.backlog) ? p.backlog
+    : texto(p.backlog).split('\n').map((titulo, i) => ({ id: `${p.id}-${i}`, titulo: titulo.trim() })));
+
+  const projetos = validos(bruto.projetos, 'nome').map((p) => ({
+    id: texto(p.id),
+    ...Object.fromEntries(CAMPOS_PROJETO.map((nome) => [nome, textoOuLista(p[nome])])),
+    backlog: validos(itensBacklog(p), 'titulo').map((b) => ({
+      id: texto(b.id), titulo: texto(b.titulo), texto: texto(b.texto), urgencia: urgencia(b.urgencia),
+    })),
+  }));
+  const ids = new Set(projetos.map((p) => p.id));
+  const doProjeto = (item) => ids.has(texto(item.projetoId));
+
+  return {
+    projetos,
+    ideias: validos(bruto.ideias, 'titulo').filter(doProjeto).map((i) => ({
+      id: texto(i.id), projetoId: texto(i.projetoId), titulo: texto(i.titulo), descricao: texto(i.descricao),
+      data: /^\d{4}-\d\d-\d\d/.test(i.data) ? i.data.slice(0, 10) : hoje(),
+    })),
+    tarefas: validos(bruto.tarefas, 'titulo').filter(doProjeto).map((t) => ({
+      id: texto(t.id), projetoId: texto(t.projetoId), titulo: texto(t.titulo), texto: texto(t.texto),
+      coluna: COLUNAS.some((c) => c.id === t.coluna) ? t.coluna : COLUNAS[0].id,
+      urgencia: urgencia(t.urgencia), atualizadoEm: texto(t.atualizadoEm),
+    })),
+  };
+}
+
+const semDados = () => ({ projetos: [], ideias: [], tarefas: [] });
+
+/** Lê a cópia deste navegador, usada para abrir rápido e para trabalhar sem internet. */
+function carregar() {
+  dados = semDados();
+  const salvo = localStorage.getItem(CHAVES.dados);
+  if (salvo) {
+    let lido = null;
+    try { lido = normalizar(JSON.parse(salvo)); } catch {}
+    if (lido) {
+      dados = lido;
+    } else {
+      // Guarda uma cópia do que não foi possível ler, em vez de sobrescrever.
+      localStorage.setItem(CHAVES.dados + '.ilegivel', salvo);
+      avisar('A cópia deste navegador não pôde ser lida e foi guardada à parte.');
+    }
+  }
+  espelho = tirarEspelho();
+}
+
+function gravarCopia() {
+  try {
+    localStorage.setItem(CHAVES.dados, JSON.stringify(dados));
+    return true;
+  } catch {
+    avisar('Não foi possível salvar neste navegador. Exporte um backup para não perder nada.');
+    return false;
+  }
+}
+
+/** Salva no navegador e põe na fila da nuvem tudo o que mudou desde a última gravação. */
+function gravar() {
+  const salvou = gravarCopia();
+  marcarMudancas();
+  return salvou;
+}
+
+function gravarTela() {
+  try { localStorage.setItem(CHAVES.tela, JSON.stringify(tela)); } catch {}
+}
+
+/** Salva, redesenha e avisa. O aviso de erro do gravar() tem prioridade. */
+function concluir(mensagem) {
+  const salvou = gravar();
+  desenhar();
+  if (salvou && mensagem) avisar(mensagem);
+}
+
+const projetoAtual = () => dados.projetos.find((p) => p.id === tela.projetoId);
+// Ideia, item do backlog e post-it compartilham o id: é assim que se sabe o que já foi enviado.
+const noKanban = (id) => dados.tarefas.some((t) => t.id === id);
+
+function criarTarefa({ id = novoId(), projetoId, titulo, texto = '', urgencia, coluna = COLUNAS[0].id }) {
+  dados.tarefas.push({ id, projetoId, coluna, urgencia, titulo, texto, atualizadoEm: new Date().toISOString() });
+}
+
+function moverTarefa(id, coluna) {
+  const tarefa = dados.tarefas.find((t) => t.id === id);
+  if (!tarefa || tarefa.coluna === coluna) return;
+  tarefa.coluna = coluna;
+  tarefa.atualizadoEm = new Date().toISOString();
+  concluir(`Movido para ${COLUNAS.find((c) => c.id === coluna).nome}.`);
+}
+
+// ===== SINCRONIZAÇÃO COM A PLANILHA =====
+//
+// A tela muda na hora. O que mudou entra em uma fila, guardada no navegador, e é enviado em segundo
+// plano. Se a internet cair ou a página fechar, a fila continua de onde parou no próximo acesso.
+
+const pinSalvo = () => sessionStorage.getItem(CHAVES.pin);
+
+/** GET quando não há corpo; POST quando há. O PIN vai em todas as chamadas. */
+async function chamarApi(pin, corpo) {
+  if (!API_URL.startsWith('https://')) throw erroSinc('Configure a API_URL no início do JavaScript.', 'SEM_URL');
+  let resposta;
+  try {
+    // Texto puro como corpo evita a checagem prévia (CORS) que o Apps Script não responde.
+    const chamada = corpo
+      ? fetch(API_URL, { method: 'POST', body: JSON.stringify({ pin, ...corpo }), signal: AbortSignal.timeout(45000) })
+      : fetch(`${API_URL}?pin=${encodeURIComponent(pin)}`, { cache: 'no-store', signal: AbortSignal.timeout(45000) });
+    resposta = await (await chamada).json();
+  } catch {
+    throw erroSinc('Sem resposta da planilha. Verifique sua internet.', 'REDE');
+  }
+  if (!resposta.ok) throw erroSinc(resposta.erro, resposta.codigo);
+  return resposta.dados;
+}
+
+function erroSinc(mensagem, codigo) {
+  return Object.assign(new Error(mensagem), { codigo });
+}
+
+function mostrarSinc(estado, detalhe = 'Clique para sincronizar agora') {
+  $('sinc').dataset.estado = estado;
+  $('sinc').textContent = { sincronizando: 'Sincronizando...', salvo: 'Salvo na nuvem', erro: 'Erro ao sincronizar' }[estado];
+  $('sinc').title = detalhe;
+}
+
+// ----- Fila de envio: { "tarefas:ID": { op: "novo" | "salvar" | "excluir", rev } } -----
+
+// Lida sempre do navegador, porque outra aba pode ter mudado a fila.
+function lerFila() {
+  try { return JSON.parse(localStorage.getItem(CHAVES.pendentes)) ?? {}; } catch { return {}; }
+}
+function gravarFila(fila) {
+  try { localStorage.setItem(CHAVES.pendentes, JSON.stringify(fila)); } catch {}
+}
+const filaVazia = () => Object.keys(lerFila()).length === 0;
+
+const tirarEspelho = () =>
+  new Map(TIPOS.flatMap((tipo) => dados[tipo].map((item) => [`${tipo}:${item.id}`, JSON.stringify(item)])));
+
+let revisao = 0; // Muda a cada alteração, para descartar uma leitura da planilha que ficou velha.
+
+function marcarMudancas() {
+  const atual = tirarEspelho();
+  const fila = lerFila();
+  let mudou = false;
+  const marcar = (chave, op) => {
+    fila[chave] = { op, rev: novoId() };
+    mudou = true;
+  };
+  for (const [chave, json] of atual) {
+    if (espelho.get(chave) === json) continue;
+    const novo = !espelho.has(chave) && !fila[chave];
+    marcar(chave, novo || fila[chave]?.op === 'novo' ? 'novo' : 'salvar');
+  }
+  for (const chave of espelho.keys()) if (!atual.has(chave)) marcar(chave, 'excluir');
+  espelho = atual;
+  if (!mudou) return;
+  revisao++;
+  gravarFila(fila);
+  mostrarSinc('sincronizando');
+  agendarSinc(1000); // Espera uma pausa, para não enviar a cada letra digitada.
+}
+
+let relogioSinc;
+let sincronizando = false;
+let querBaixar = false;
+let falhasSeguidas = 0;
+let ultimaLeitura = 0;
+
+function agendarSinc(espera) {
+  clearTimeout(relogioSinc);
+  relogioSinc = setTimeout(sincronizar, espera);
+}
+
+/** Envia a fila e, se pedido, traz o que mudou em outros aparelhos. Só roda uma vez por vez. */
+async function sincronizar() {
+  const pin = pinSalvo();
+  if (!pin || sincronizando) return;
+  sincronizando = true;
+  clearTimeout(relogioSinc);
+  if (!filaVazia() || (querBaixar && !editando())) mostrarSinc('sincronizando');
+  try {
+    await enviarFila(pin);
+    if (querBaixar && !editando()) await baixar(pin);
+    falhasSeguidas = 0;
+    if (!filaVazia()) agendarSinc(1000);
+    else {
+      mostrarSinc('salvo');
+      if (querBaixar) agendarSinc(15000);
+    }
+  } catch (erro) {
+    mostrarSinc('erro', erro.message);
+    if (erro.codigo === 'PIN_INCORRETO') {
+      avisar('PIN incorreto. Clique em Bloquear e entre de novo. Suas mudanças estão guardadas.');
+    } else {
+      if (falhasSeguidas === 0) avisar(`${erro.message} Suas mudanças estão guardadas e serão reenviadas.`);
+      agendarSinc(Math.min(60000, 5000 * 2 ** falhasSeguidas++));
+    }
+  } finally {
+    sincronizando = false;
+  }
+}
+
+// Erros de um item só: os outros da fila ainda podem ser enviados.
+const ERROS_DO_ITEM = ['TEXTO_LONGO', 'ITEM_INVALIDO', 'ITENS_INVALIDOS', 'PROJETO_NAO_ENCONTRADO'];
+
+async function enviarFila(pin) {
+  const tentados = new Set();
+  let recusa = null;
+  // Projetos primeiro, porque a planilha confere se o projeto existe. Exclusões por último.
+  const ordem = ([chave, { op }]) => (op === 'excluir' ? TIPOS.length : TIPOS.indexOf(chave.split(':')[0]));
+
+  while (pinSalvo() === pin) {
+    const fila = lerFila();
+    const restantes = Object.entries(fila).filter(([, { rev }]) => !tentados.has(rev)).sort((a, b) => ordem(a) - ordem(b));
+    if (restantes.length === 0) break;
+
+    const [chave, { op }] = restantes[0];
+    const tipo = chave.split(':')[0];
+    const id = chave.slice(tipo.length + 1);
+    const item = dados[tipo].find((i) => i.id === id);
+    let lote = [chave];
+    let corpo;
+
+    if (op === 'excluir') {
+      corpo = { acao: 'excluir', tipo, id };
+    } else if (!item) {
+      delete fila[chave]; // Sumiu da tela, por exemplo porque o projeto foi excluído em outro aparelho.
+      gravarFila(fila);
+      continue;
+    } else if (tipo === 'tarefas' && op === 'novo') {
+      // Post-its novos do mesmo projeto vão juntos, em uma chamada só.
+      const itens = dados.tarefas.filter((t) => t.projetoId === item.projetoId && fila['tarefas:' + t.id]?.op === 'novo' && !tentados.has(fila['tarefas:' + t.id].rev)).slice(0, 100);
+      lote = itens.map((t) => 'tarefas:' + t.id);
+      corpo = { acao: 'enviarBacklog', projetoId: item.projetoId, itens };
+    } else {
+      corpo = { acao: 'salvar', tipo, item };
+    }
+
+    const enviados = lote.map((c) => [c, fila[c].rev]);
+    // Se a resposta se perder, o item pode já existir na planilha: a repetição usa "salvar".
+    lote.forEach((c) => { if (fila[c].op === 'novo') fila[c].op = 'salvar'; });
+    gravarFila(fila);
+    enviados.forEach(([, rev]) => tentados.add(rev));
+
+    try {
+      await chamarApi(pin, corpo);
+      const depois = lerFila();
+      // Se o item mudou durante o envio, a versão nova continua na fila.
+      enviados.forEach(([c, rev]) => { if (depois[c]?.rev === rev) delete depois[c]; });
+      gravarFila(depois);
+      revisao++;
+    } catch (erro) {
+      if (!ERROS_DO_ITEM.includes(erro.codigo)) throw erro;
+      recusa = erro;
+    }
+  }
+  if (recusa) throw recusa;
+}
+
+async function baixar(pin) {
+  const antes = revisao;
+  const daNuvem = await chamarApi(pin);
+  // Se algo mudou ou começou a ser editado durante a leitura, tenta de novo depois.
+  if (pinSalvo() !== pin || antes !== revisao || editando()) return;
+  aplicarNuvem(daNuvem);
+  desenhar();
+}
+
+/** Troca os dados pelos da planilha, preservando o que ainda não foi enviado. */
+function aplicarNuvem(daNuvem) {
+  const fila = lerFila();
+  const juntos = {};
+  for (const tipo of TIPOS) {
+    const itens = new Map((daNuvem?.[tipo] ?? []).map((item) => [String(item.id), item]));
+    for (const [chave, { op }] of Object.entries(fila)) {
+      if (!chave.startsWith(tipo + ':')) continue;
+      const id = chave.slice(tipo.length + 1);
+      const local = dados[tipo].find((i) => i.id === id);
+      if (op === 'excluir') itens.delete(id);
+      else if (local) itens.set(id, local);
+    }
+    juntos[tipo] = [...itens.values()];
+  }
+  dados = normalizar(juntos);
+  espelho = tirarEspelho();
+  gravarCopia();
+  querBaixar = false;
+  ultimaLeitura = Date.now();
+}
+
+/** Redesenhar agora apagaria o que a pessoa está digitando ou arrastando? */
+function editando() {
+  const ativo = document.activeElement;
+  return $('janela').open || idArrastado !== null
+    || ($('conteudo').contains(ativo) && ativo.matches('textarea, select, input:not([type=checkbox])') && ativo.value !== '' && !ativo.closest('.ideias'))
+    || [...document.querySelectorAll('[data-rascunho]')].some((no) => no.value.trim() !== '');
+}
+
+function atualizarDaNuvem() {
+  querBaixar = true;
+  sincronizar();
+}
+
+// ===== JANELAS =====
+
+/** Abre um formulário. aoEnviar recebe os campos preenchidos, já sem espaços nas pontas. */
+function abrirJanela({ titulo, corpo, confirmar, perigo = false, aoEnviar, cancelar = 'Cancelar', aoCancelar }) {
+  const janela = $('janela');
+  const form = el('form', {},
+    el('h2', { id: 'tituloJanela' }, titulo),
+    corpo,
+    el('div', { class: 'rodape' },
+      botao(cancelar, () => { janela.close(); aoCancelar?.(); }),
+      el('button', { class: 'botao ' + (perigo ? 'perigo' : 'principal'), autofocus: Boolean(aoCancelar) }, confirmar)));
+  form.addEventListener('submit', (evento) => {
+    evento.preventDefault();
+    const valores = Object.fromEntries([...new FormData(form)].map(([nome, valor]) => [nome, valor.trim()]));
+    janela.close(); // Fecha antes de redesenhar, para o foco voltar ao botão de origem.
+    aoEnviar(valores);
+  });
+  janela.replaceChildren(form);
+  janela.showModal();
+}
+
+const confirmarAcao = (titulo, mensagem, confirmar, aoEnviar) =>
+  abrirJanela({ titulo, corpo: el('p', {}, mensagem), confirmar, perigo: true, aoEnviar });
+
+// O pattern recusa texto formado só por espaços.
+const entradaTitulo = (props = {}) =>
+  el('input', { name: 'titulo', maxlength: 150, required: true, pattern: '.*\\S.*', title: 'Preencha este campo', autocomplete: 'off', ...props });
+
+const opcoes = (lista, atual, rotulo) =>
+  lista.map((item) => el('option', { value: item.id, selected: item.id === atual }, rotulo(item)));
+
+const escolhaCor = (atual) =>
+  el('fieldset', {},
+    el('legend', {}, 'Cor / Urgência'),
+    el('div', { class: 'cores' }, URGENCIAS.map((u) =>
+      el('label', { class: 'cor cor-' + u.id.toLowerCase() },
+        el('input', { type: 'radio', name: 'urgencia', value: u.id, checked: u.id === atual }),
+        `${u.id}: ${u.nome}`))));
+
+function janelaProjeto() {
+  abrirJanela({
+    titulo: 'Novo Projeto',
+    confirmar: 'Criar projeto',
+    corpo: [
+      campo('Nome', entradaTitulo({ name: 'nome', autofocus: true })),
+      campo('Tipo (opcional)', el('input', { name: 'tipo', maxlength: 100, placeholder: 'Ex.: site, aplicativo, trabalho da faculdade' })),
+    ],
+    aoEnviar: ({ nome, tipo }) => {
+      const projeto = { id: novoId(), ...Object.fromEntries(CAMPOS_PROJETO.map((c) => [c, ''])), backlog: [], nome, tipo, status: 'Ativo' };
+      dados.projetos.push(projeto);
+      tela = { projetoId: projeto.id, aba: 'concepcao', todos: false };
+      gravarTela();
+      concluir('Projeto criado.');
+      mostrarProjetoNaBarra();
+    },
+  });
+}
+
+/** Serve para criar, editar e transformar uma ideia em post-it. */
+function janelaTarefa({ tarefa, inicial = {}, coluna }) {
+  const base = tarefa ?? { titulo: '', texto: '', urgencia: URGENCIA_PADRAO, ...inicial };
+  const escolheProjeto = !tarefa && !inicial.id && tela.todos;
+  abrirJanela({
+    titulo: tarefa ? 'Editar Post-it' : 'Novo Post-it',
+    confirmar: tarefa ? 'Salvar' : 'Criar post-it',
+    corpo: [
+      escolheProjeto && campo('Projeto', el('select', { name: 'projetoId' }, opcoes(dados.projetos, tela.projetoId, (p) => p.nome))),
+      campo('Título', entradaTitulo({ value: base.titulo, autofocus: true })),
+      campo('Texto', el('textarea', { name: 'texto', maxlength: 5000, value: base.texto })),
+      escolhaCor(base.urgencia),
+    ],
+    aoEnviar: (valores) => {
+      if (tarefa) {
+        // Busca de novo: outra aba pode ter recarregado ou excluído os dados.
+        const atual = dados.tarefas.find((t) => t.id === tarefa.id);
+        if (!atual) return avisar('Este post-it foi excluído em outro lugar.');
+        Object.assign(atual, valores, { atualizadoEm: new Date().toISOString() });
+        return concluir('Post-it salvo.');
+      }
+      criarTarefa({ projetoId: tela.projetoId, coluna, id: inicial.id, ...valores });
+      concluir(inicial.id ? 'Ideia enviada para o Kanban.' : 'Post-it criado.');
+    },
+  });
+}
+
+function excluirProjeto(projeto) {
+  const ideias = dados.ideias.filter((i) => i.projetoId === projeto.id).length;
+  const tarefas = dados.tarefas.filter((t) => t.projetoId === projeto.id).length;
+  confirmarAcao(
+    `Excluir "${projeto.nome}"?`,
+    `O projeto será apagado junto com ${plural(ideias, 'ideia', 'ideias')} e ${plural(tarefas, 'post-it', 'post-its')}. Não dá para desfazer.`,
+    'Excluir projeto',
+    () => {
+      dados.projetos = dados.projetos.filter((p) => p.id !== projeto.id);
+      dados.ideias = dados.ideias.filter((i) => i.projetoId !== projeto.id);
+      dados.tarefas = dados.tarefas.filter((t) => t.projetoId !== projeto.id);
+      concluir('Projeto excluído.');
+    });
+}
+
+// ===== TELAS =====
+
+function desenhar() {
+  const foco = document.activeElement?.dataset?.foco;
+  const rolagem = document.querySelector('.quadro')?.scrollLeft;
+
+  if (!projetoAtual()) tela.projetoId = dados.projetos[0]?.id ?? '';
+  const projeto = projetoAtual();
+
+  desenharBarra();
+  $('abas').hidden = !projeto;
+  $('abas').replaceChildren(...ABAS.map((aba) =>
+    el('button', { type: 'button', class: 'aba', 'data-foco': 'aba-' + aba.id, 'aria-current': aba.id === tela.aba && 'page', onclick: () => irPara({ aba: aba.id }) }, aba.nome)));
+
+  const telas = { ideias: telaIdeias, concepcao: telaConcepcao, kanban: telaKanban };
+  $('conteudo').replaceChildren(projeto ? telas[tela.aba](projeto) : telaVazia());
+
+  const quadro = document.querySelector('.quadro');
+  if (quadro && rolagem) quadro.scrollLeft = rolagem;
+  if (foco) document.querySelector(`[data-foco="${CSS.escape(foco)}"]`)?.focus({ preventScroll: true });
+}
+
+function irPara(mudanca) {
+  Object.assign(tela, mudanca);
+  gravarTela();
+  desenhar();
+}
+
+function desenharBarra() {
+  const barra = $('projetos');
+  const rolagem = barra.scrollLeft;
+  barra.hidden = dados.projetos.length === 0;
+  barra.replaceChildren(...dados.projetos.map((p) =>
+    el('button', {
+      type: 'button', class: 'projeto', title: p.nome, 'data-foco': 'projeto-' + p.id,
+      'aria-current': p.id === tela.projetoId && 'true',
+      onclick: () => { irPara({ projetoId: p.id, todos: false }); mostrarProjetoNaBarra(); },
+    }, p.nome)));
+  barra.scrollLeft = rolagem;
+}
+
+const mostrarProjetoNaBarra = () =>
+  document.querySelector('.projeto[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+
+const telaVazia = () =>
+  el('div', { class: 'vazio' },
+    el('h2', {}, 'O quadro está limpo!'),
+    el('p', {}, 'Que tal começar por aquela ideia que não sai da sua cabeça? Clique em “+ Novo Projeto” para dar o primeiro passo.'),
+    botao('+ Novo Projeto', janelaProjeto, { classe: 'principal' }));
+
+// ----- Banco de Ideias -----
+
+function telaIdeias(projeto) {
+  const ideias = dados.ideias.filter((i) => i.projetoId === projeto.id).reverse()
+    .sort((a, b) => b.data.localeCompare(a.data));
+
+  const form = el('form', { class: 'papel' },
+    campo('Título', entradaTitulo({ 'data-foco': 'nova-ideia', 'data-rascunho': true })),
+    campo('Descrição', el('textarea', { name: 'descricao', maxlength: 5000, 'data-rascunho': true })),
+    campo('Data', el('input', { type: 'date', name: 'data', value: hoje(), required: true })),
+    el('button', { class: 'botao principal' }, 'Adicionar ideia'));
+  form.addEventListener('submit', (evento) => {
+    evento.preventDefault();
+    const { titulo, descricao, data } = Object.fromEntries(new FormData(form));
+    dados.ideias.push({ id: novoId(), projetoId: projeto.id, titulo: titulo.trim(), descricao: descricao.trim(), data });
+    form.elements.titulo.focus(); // Pronto para anotar a próxima.
+    concluir('Ideia anotada.');
+  });
+
+  return el('div', { class: 'ideias' }, form,
+    ideias.length
+      ? el('ul', { class: 'lista' }, ideias.map((ideia) => cartaoIdeia(projeto, ideia)))
+      : el('p', { class: 'dica' }, 'Nenhuma ideia anotada neste projeto. Escreva a primeira, mesmo que ainda esteja crua.'));
+}
+
+function cartaoIdeia(projeto, ideia) {
+  const enviada = noKanban(ideia.id);
+  const noBacklog = projeto.backlog.some((b) => b.id === ideia.id);
+  return el('li', { class: 'ideia papel' },
+    el('h3', {}, ideia.titulo),
+    el('p', { class: 'ajuda' }, dataBr(ideia.data)),
+    ideia.descricao && el('p', { class: 'texto' }, ideia.descricao),
+    el('div', { class: 'linha' },
+      enviada && el('span', { class: 'selo' }, '✓ Enviada para o Kanban'),
+      !enviada && noBacklog && el('span', { class: 'selo' }, '✓ No Backlog'),
+      !enviada && botao('Transformar em Tarefa no Kanban', () =>
+        janelaTarefa({ inicial: { id: ideia.id, titulo: ideia.titulo, texto: ideia.descricao } })),
+      !enviada && !noBacklog && botao('Mover para o Backlog', () => {
+        projeto.backlog.push({ id: ideia.id, titulo: ideia.titulo, texto: ideia.descricao, urgencia: URGENCIA_PADRAO });
+        concluir('Ideia adicionada ao Backlog Inicial, na aba Concepção e Requisitos.');
+      }),
+      botao('Excluir', () =>
+        confirmarAcao('Excluir ideia?', `"${ideia.titulo}" será apagada do Banco de Ideias.`, 'Excluir ideia', () => {
+          dados.ideias = dados.ideias.filter((i) => i.id !== ideia.id);
+          concluir('Ideia excluída.');
+        }), { classe: 'perigo empurra', 'aria-label': `Excluir ideia ${ideia.titulo}` })));
+}
+
+// ----- Concepção e Requisitos -----
+
+function telaConcepcao(projeto) {
+  const controle = (nome, props = {}) => {
+    const no = el(props.linhas ? 'textarea' : 'input', { name: nome, maxlength: props.linhas ? 20000 : 150, rows: props.linhas, placeholder: props.placeholder, value: projeto[nome] });
+    // Salva enquanto digita, para nada se perder ao trocar de aba ou de projeto.
+    no.addEventListener('input', () => {
+      if (nome === 'nome' && !no.value.trim()) return;
+      projeto[nome] = no.value;
+      gravar();
+      if (nome === 'nome') desenharBarra();
+    });
+    return no;
+  };
+  const historias = controle('userStories', { linhas: 4, placeholder: 'Uma história por linha' });
+
+  const form = el('form', { class: 'concepcao papel', novalidate: true },
+    el('section', {},
+      el('h2', {}, 'Visão geral'),
+      el('div', { class: 'dupla' }, campo('Nome', controle('nome')), campo('Tipo', controle('tipo', { placeholder: 'Ex.: site, aplicativo' }))),
+      campo('Problema que resolve', controle('problema', { linhas: 3 })),
+      campo('Objetivo principal', controle('objetivo', { linhas: 3 })),
+      campo('Público / Personas', controle('personas', { linhas: 3, placeholder: 'Quem vai usar e do que precisa' }))),
+    el('section', {},
+      el('h2', {}, 'Histórias de Usuário'),
+      montadorHistoria(historias),
+      campo('Histórias', historias)),
+    el('section', {},
+      el('h2', {}, 'Requisitos'),
+      campo('Requisitos Funcionais (RF)', controle('requisitosFuncionais', { linhas: 4, placeholder: 'RF01: O sistema deve...' })),
+      campo('Requisitos Não Funcionais (RNF)', controle('requisitosNaoFuncionais', { linhas: 4, placeholder: 'RNF01: A página deve abrir em até 2 segundos' }))),
+    secaoBacklog(projeto),
+    el('section', { class: 'rodape' },
+      el('button', { class: 'botao principal', 'data-foco': 'salvar-projeto' }, 'Salvar projeto'),
+      botao('Excluir projeto', () => excluirProjeto(projeto), { classe: 'perigo' })));
+
+  form.addEventListener('submit', (evento) => {
+    evento.preventDefault();
+    if (!form.elements.nome.value.trim()) {
+      form.elements.nome.focus();
+      return avisar('O projeto precisa de um nome.');
+    }
+    projeto.nome = projeto.nome.trim();
+    concluir('Projeto salvo.');
+  });
+  return form;
+}
+
+function montadorHistoria(destino) {
+  const entradas = ['Como', 'quero', 'para'].map((rotulo, i) => {
+    const no = el('input', { maxlength: 300, 'data-rascunho': true, placeholder: ['persona', 'ação', 'benefício'][i] });
+    no.addEventListener('keydown', (evento) => {
+      if (evento.key !== 'Enter') return;
+      evento.preventDefault(); // Enter adiciona a história em vez de enviar o formulário.
+      adicionar();
+    });
+    return [campo(rotulo, no), no];
+  });
+  function adicionar() {
+    const vazia = entradas.find(([, no]) => !no.value.trim());
+    if (vazia) {
+      vazia[1].focus();
+      return avisar('Preencha persona, ação e benefício.');
+    }
+    const [persona, acao, beneficio] = entradas.map(([, no]) => no.value.trim());
+    const anterior = destino.value.trimEnd();
+    destino.value = `${anterior}${anterior && '\n'}Como ${persona}, quero ${acao} para ${beneficio}.`;
+    destino.dispatchEvent(new Event('input'));
+    entradas.forEach(([, no]) => (no.value = ''));
+    entradas[0][1].focus();
+  }
+  return el('div', { class: 'historia' }, entradas.map(([rotulo]) => rotulo), botao('Adicionar', adicionar));
+}
+
+function secaoBacklog(projeto) {
+  const pendentes = projeto.backlog.filter((b) => !noKanban(b.id));
+  const novo = el('input', { maxlength: 150, placeholder: 'O que precisa ser feito?', 'aria-label': 'Novo item do backlog', 'data-foco': 'novo-item', 'data-rascunho': true, autocomplete: 'off' });
+  const adicionar = () => {
+    const titulo = novo.value.trim();
+    novo.focus();
+    if (!titulo) return;
+    projeto.backlog.push({ id: novoId(), titulo, texto: '', urgencia: URGENCIA_PADRAO });
+    concluir();
+  };
+  novo.addEventListener('keydown', (evento) => {
+    if (evento.key !== 'Enter') return;
+    evento.preventDefault();
+    adicionar();
+  });
+
+  return el('section', {},
+    el('h2', {}, 'Backlog Inicial'),
+    el('p', { class: 'ajuda' }, 'Liste as primeiras tarefas, escolha a cor de cada uma e envie todas de uma vez.'),
+    el('ul', { class: 'backlog' }, projeto.backlog.map((item) =>
+      el('li', {},
+        el('span', { class: 'nome' }, item.titulo),
+        noKanban(item.id)
+          ? el('span', { class: 'selo' }, '✓ No Kanban')
+          : el('select', {
+              'aria-label': `Urgência de ${item.titulo}`,
+              onchange: (evento) => { item.urgencia = evento.target.value; gravar(); },
+            }, opcoes(URGENCIAS, item.urgencia, (u) => `${u.id}: ${u.nome}`)),
+        botao('Remover', () => {
+          projeto.backlog = projeto.backlog.filter((b) => b.id !== item.id);
+          concluir('Item removido do backlog.');
+        }, { 'aria-label': `Remover ${item.titulo} do backlog` })))),
+    el('div', { class: 'novo-item' }, novo, botao('Adicionar', adicionar)),
+    el('div', { class: 'linha', style: 'margin-top: 1rem' },
+      botao('Enviar Backlog para o Kanban', () => {
+        pendentes.forEach((item) => criarTarefa({ ...item, projetoId: projeto.id }));
+        tela.aba = 'kanban';
+        gravarTela();
+        concluir(plural(pendentes.length, 'item enviado', 'itens enviados') + ' para o Kanban.');
+      }, { classe: 'principal', disabled: pendentes.length === 0 })));
+}
+
+// ----- Quadro Kanban -----
+
+function telaKanban(projeto) {
+  const tarefas = dados.tarefas.filter((t) => tela.todos || t.projetoId === projeto.id);
+  return el('div', {},
+    el('div', { class: 'ferramentas' },
+      botao('+ Novo Post-it', () => janelaTarefa({}), { classe: 'principal', foco: 'novo-postit' }),
+      el('label', {},
+        el('input', { type: 'checkbox', checked: tela.todos, 'data-foco': 'todos', onchange: (e) => irPara({ todos: e.target.checked }) }),
+        'Ver todos os projetos')),
+    el('div', { class: 'quadro' }, COLUNAS.map((coluna) => colunaKanban(coluna, tarefas.filter((t) => t.coluna === coluna.id)))));
+}
+
+function colunaKanban(coluna, tarefas) {
+  const peso = (t) => URGENCIAS.findIndex((u) => u.id === t.urgencia);
+  const ordenadas = [...tarefas].sort((a, b) => peso(b) - peso(a)); // Mais urgentes primeiro.
+
+  const no = el('section', { class: 'coluna', 'aria-label': coluna.nome },
+    el('header', {},
+      el('h3', {}, coluna.nome),
+      el('span', { class: 'total', 'aria-label': plural(tarefas.length, 'post-it', 'post-its') }, String(tarefas.length))),
+    ordenadas.length
+      ? el('ul', { class: 'lista' }, ordenadas.map(postit))
+      : el('p', { class: 'sem-itens' }, 'Nada por aqui.'));
+
+  no.addEventListener('dragover', (evento) => {
+    if (!idArrastado) return;
+    evento.preventDefault();
+    no.classList.add('alvo');
+  });
+  no.addEventListener('dragleave', (evento) => {
+    if (!no.contains(evento.relatedTarget)) no.classList.remove('alvo');
+  });
+  no.addEventListener('drop', (evento) => {
+    if (!idArrastado) return;
+    evento.preventDefault();
+    no.classList.remove('alvo');
+    const id = idArrastado;
+    idArrastado = null;
+    moverTarefa(id, coluna.id);
+  });
+  return no;
+}
+
+function postit(tarefa) {
+  const posicao = COLUNAS.findIndex((c) => c.id === tarefa.coluna);
+  const urgencia = URGENCIAS.find((u) => u.id === tarefa.urgencia);
+  const mover = (passo, seta, foco) => {
+    const destino = COLUNAS[posicao + passo];
+    const rotulo = destino ? `Mover "${tarefa.titulo}" para ${destino.nome}` : 'Não há coluna deste lado';
+    return botao(seta, () => moverTarefa(tarefa.id, destino.id), { classe: 'mover', foco: `${foco}-${tarefa.id}`, 'aria-label': rotulo, title: rotulo, disabled: !destino });
+  };
+
+  const no = el('li', { class: 'postit cor-' + tarefa.urgencia.toLowerCase(), draggable: 'true' },
+    tela.todos && el('p', { class: 'detalhe' }, dados.projetos.find((p) => p.id === tarefa.projetoId).nome),
+    el('h4', {}, tarefa.titulo),
+    tarefa.texto && el('p', { class: 'texto' }, tarefa.texto),
+    el('p', { class: 'detalhe', style: 'margin-top: .5rem' }, urgencia.nome),
+    el('div', { class: 'linha' },
+      mover(-1, '←', 'voltar'),
+      mover(1, '→', 'avancar'),
+      botao('Editar', () => janelaTarefa({ tarefa }), { classe: 'empurra', foco: 'editar-' + tarefa.id, 'aria-label': `Editar ${tarefa.titulo}` }),
+      botao('Excluir', () =>
+        confirmarAcao('Excluir post-it?', `"${tarefa.titulo}" será apagado do quadro.`, 'Excluir post-it', () => {
+          dados.tarefas = dados.tarefas.filter((t) => t.id !== tarefa.id);
+          concluir('Post-it excluído.');
+        }), { 'aria-label': `Excluir ${tarefa.titulo}` })));
+
+  no.addEventListener('dragstart', (evento) => {
+    idArrastado = tarefa.id;
+    evento.dataTransfer.setData('text/plain', tarefa.titulo); // O Firefox exige algum conteúdo.
+    evento.dataTransfer.effectAllowed = 'move';
+    no.classList.add('arrastando');
+  });
+  no.addEventListener('dragend', () => {
+    idArrastado = null;
+    no.classList.remove('arrastando');
+  });
+  return no;
+}
+
+// ===== BACKUP =====
+
+function exportar() {
+  const conteudo = JSON.stringify({ versao: 1, exportadoEm: new Date().toISOString(), ...dados }, null, 2);
+  const url = URL.createObjectURL(new Blob([conteudo], { type: 'application/json' }));
+  el('a', { href: url, download: `backup-projetos-${hoje()}.json` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  avisar('Backup gerado. Confira a pasta de downloads.');
+}
+
+async function importar(arquivo) {
+  let novos = null;
+  try { novos = normalizar(JSON.parse(await arquivo.text())); } catch {}
+  if (!novos) return avisar('Este arquivo não é um backup válido. Nada foi alterado.');
+
+  const resumo = (d) => [
+    plural(d.projetos.length, 'projeto', 'projetos'),
+    plural(d.ideias.length, 'ideia', 'ideias'),
+    plural(d.tarefas.length, 'post-it', 'post-its'),
+  ].join(', ');
+  confirmarAcao('Substituir tudo pelo backup?',
+    `O backup tem ${resumo(novos)}. Ele vai substituir o que está na tela e na planilha agora: ${resumo(dados)}.`,
+    'Substituir tudo',
+    () => {
+      dados = novos;
+      concluir('Backup importado.');
+    });
+}
+
+// ===== TEMA E BLOQUEIO =====
+
+function aplicarTema(tema) {
+  document.documentElement.dataset.tema = tema;
+  $('tema').textContent = tema === 'escuro' ? 'Tema Padrão' : 'Modo Escuro';
+}
+
+function mostrarSistema(liberado) {
+  $('bloqueio').hidden = liberado;
+  $('sistema').hidden = !liberado;
+  if (liberado) desenhar();
+  else $('pin').focus();
+}
+
+$('formPin').addEventListener('submit', async (evento) => {
+  evento.preventDefault();
+  const pin = $('pin').value.trim();
+  $('erroPin').textContent = '';
+  $('entrar').disabled = true;
+  $('entrar').textContent = 'Entrando...';
+  try {
+    const daNuvem = await chamarApi(pin);
+    $('pin').value = '';
+    const soNoNavegador = !localStorage.getItem(CHAVES.nuvem) && dados.projetos.length > 0;
+    if (soNoNavegador) perguntarDadosLocais(pin, daNuvem);
+    else entrar(pin, daNuvem);
+  } catch (erro) {
+    $('erroPin').textContent = erro.message;
+    $('pin').select();
+  } finally {
+    $('entrar').disabled = false;
+    $('entrar').textContent = 'Entrar';
+  }
+});
+
+function entrar(pin, daNuvem) {
+  sessionStorage.setItem(CHAVES.pin, pin);
+  localStorage.setItem(CHAVES.nuvem, 'sim');
+  aplicarNuvem(daNuvem);
+  mostrarSinc('salvo');
+  mostrarSistema(true);
+  sincronizar(); // Envia o que tiver ficado na fila em um acesso anterior.
+}
+
+/** Só no primeiro acesso: o que foi criado antes de existir a conexão com a planilha. */
+function perguntarDadosLocais(pin, daNuvem) {
+  abrirJanela({
+    titulo: 'Enviar o que já está neste navegador?',
+    corpo: el('p', {}, `Encontrei ${plural(dados.projetos.length, 'projeto', 'projetos')}, ${plural(dados.ideias.length, 'ideia', 'ideias')} e ${plural(dados.tarefas.length, 'post-it', 'post-its')} que só existem aqui. Você pode enviar tudo para a planilha ou apagar e começar com o que está nela.`),
+    confirmar: 'Enviar para a planilha',
+    cancelar: 'Apagar deste navegador',
+    aoEnviar: () => {
+      espelho = new Map(); // Sem espelho, tudo conta como novo e entra na fila.
+      gravar();
+      entrar(pin, daNuvem);
+    },
+    aoCancelar: () => {
+      dados = semDados();
+      entrar(pin, daNuvem);
+    },
+  });
+}
+
+// ===== INÍCIO =====
+
+$('novoProjeto').addEventListener('click', janelaProjeto);
+$('exportar').addEventListener('click', exportar);
+$('importar').addEventListener('click', () => $('arquivo').click());
+$('arquivo').addEventListener('change', ({ target }) => {
+  if (target.files[0]) importar(target.files[0]);
+  target.value = ''; // Permite escolher o mesmo arquivo de novo.
+});
+$('tema').addEventListener('click', () => {
+  const tema = document.documentElement.dataset.tema === 'escuro' ? 'padrao' : 'escuro';
+  aplicarTema(tema);
+  try { localStorage.setItem(CHAVES.tema, tema); } catch {}
+});
+$('bloquear').addEventListener('click', () => {
+  sessionStorage.removeItem(CHAVES.pin);
+  mostrarSistema(false);
+});
+$('sinc').addEventListener('click', atualizarDaNuvem);
+
+addEventListener('online', () => sincronizar());
+// Ao voltar para a página, traz o que mudou nos outros aparelhos.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && Date.now() - ultimaLeitura > 30000) atualizarDaNuvem();
+});
+addEventListener('beforeunload', (evento) => {
+  if (pinSalvo() && !filaVazia()) evento.preventDefault(); // O navegador pergunta antes de sair.
+});
+
+// Mantém em dia outra aba aberta no mesmo navegador.
+addEventListener('storage', (evento) => {
+  if (evento.key !== CHAVES.dados) return;
+  revisao++;
+  carregar();
+  if (!$('sistema').hidden) desenhar();
+});
+
+carregar();
+try {
+  const salva = JSON.parse(localStorage.getItem(CHAVES.tela)) ?? {};
+  tela = {
+    projetoId: texto(salva.projetoId),
+    aba: ABAS.some((a) => a.id === salva.aba) ? salva.aba : 'kanban',
+    todos: salva.todos === true,
+  };
+} catch {}
+aplicarTema(document.documentElement.dataset.tema === 'escuro' ? 'escuro' : 'padrao');
+if (pinSalvo()) {
+  // Página recarregada: mostra a cópia do navegador na hora e atualiza em seguida.
+  mostrarSistema(true);
+  mostrarSinc('sincronizando');
+  atualizarDaNuvem();
+} else {
+  mostrarSistema(false);
+}
+</script>
+</body>
+</html>
