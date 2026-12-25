@@ -168,14 +168,23 @@ textarea { display: block; min-height: 5.5rem; resize: vertical; field-sizing: c
 .concepcao section + section { margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid var(--papel-linha); }
 .concepcao h2 { margin-bottom: .75rem; font-size: 1.15rem; }
 .dupla { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; }
-.historia { display: grid; grid-template-columns: repeat(3, 1fr) auto; gap: .5rem; align-items: end; margin-bottom: 1rem; }
-.historia .campo { margin: 0; }
+.cabeca { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; margin-bottom: .75rem; }
+.concepcao .cabeca h2 { margin: 0; }
+.atalhos { display: flex; flex-wrap: wrap; gap: .4rem; margin: .75rem 0; }
+.papel .atalhos .botao { min-height: 2.25rem; padding: .2rem .7rem; font-size: .9rem; }
+.papel .atalhos .cheia { border-color: transparent; color: var(--papel); background: var(--tinta-suave); }
+.folha { min-height: 24rem; max-height: none; padding: 1rem; line-height: 1.6; }
 .backlog { margin: 1rem 0; padding: 0; list-style: none; }
-.backlog li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem 0; border-top: 1px solid var(--papel-linha); }
-.backlog .nome { flex: 1 1 12rem; overflow-wrap: anywhere; }
-.backlog select { width: auto; }
-.novo-item { display: flex; gap: .5rem; }
-.novo-item input { flex: 1; min-width: 0; }
+.backlog li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .6rem 0; border-top: 1px solid var(--papel-linha); }
+.backlog .nome { flex: 1 1 14rem; overflow-wrap: anywhere; }
+.backlog .nome small { display: block; color: var(--tinta-suave); font-size: .875rem; }
+.bolinhas { display: flex; align-items: center; gap: .15rem; }
+.bolinhas label { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; cursor: pointer; }
+.bolinhas input { width: 1.5rem; height: 1.5rem; margin: 0; border: 1px solid rgb(0 0 0 / .35); border-radius: 50%; appearance: none; cursor: pointer; }
+.bolinhas input:checked { outline: 3px solid var(--tinta); outline-offset: 2px; }
+.bolinhas input:focus-visible { box-shadow: 0 0 0 7px #2f7fd0; }
+.bolinhas output { min-width: 4.6rem; margin-left: .3rem; font-size: .9rem; font-weight: 600; }
+.novo-item .linha { justify-content: space-between; margin-top: .6rem; }
 .rodape { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .75rem; }
 
 /* ===== KANBAN ===== */
@@ -239,7 +248,6 @@ legend { margin-bottom: .25rem; padding: 0; font-weight: 600; }
   .postit .linha .botao { min-height: 2.75rem; min-width: 2.75rem; }
   .topo, .barra, .abas { padding-left: 1rem; padding-right: 1rem; }
   main { padding-left: 1rem; padding-right: 1rem; }
-  .historia { grid-template-columns: 1fr; }
 }
 @media (max-width: 700px) {
   .ideias, .dupla { grid-template-columns: minmax(0, 1fr); }
@@ -688,7 +696,7 @@ function aplicarNuvem(daNuvem) {
 function editando() {
   const ativo = document.activeElement;
   return $('janela').open || idArrastado !== null
-    || ($('conteudo').contains(ativo) && ativo.matches('textarea, select, input:not([type=checkbox])') && ativo.value !== '' && !ativo.closest('.ideias'))
+    || ($('conteudo').contains(ativo) && ativo.matches('textarea, select, input:not([type=checkbox], [type=radio])') && ativo.value !== '' && !ativo.closest('.ideias'))
     || [...document.querySelectorAll('[data-rascunho]')].some((no) => no.value.trim() !== '');
 }
 
@@ -897,9 +905,102 @@ function cartaoIdeia(projeto, ideia) {
 
 // ----- Concepção e Requisitos -----
 
+// A folha é um texto só, mas cada parte continua em seu próprio campo na planilha.
+// "nomes" são os títulos aceitos ao colar um texto pronto, sem acento e em minúsculas.
+const PARTES = [
+  { campo: 'problema', titulo: 'PROBLEMA QUE RESOLVE', atalho: 'Problema', nomes: ['problema', 'problema que resolve', 'o problema'] },
+  { campo: 'objetivo', titulo: 'OBJETIVO PRINCIPAL', atalho: 'Objetivo', nomes: ['objetivo', 'objetivos', 'objetivo principal'] },
+  { campo: 'personas', titulo: 'PÚBLICO / PERSONAS', atalho: 'Público', nomes: ['publico', 'personas', 'persona', 'publico alvo', 'publico-alvo', 'publico / personas', 'publico/personas', 'publico e personas'] },
+  { campo: 'userStories', titulo: 'HISTÓRIAS DE USUÁRIO', atalho: 'Histórias', nomes: ['historias', 'historias de usuario', 'historias de usuarios', 'historias do usuario', 'user stories'] },
+  { campo: 'requisitosFuncionais', titulo: 'REQUISITOS FUNCIONAIS (RF)', atalho: 'RF', nomes: ['rf', 'requisitos funcionais', 'requisitos funcionais (rf)'] },
+  { campo: 'requisitosNaoFuncionais', titulo: 'REQUISITOS NÃO FUNCIONAIS (RNF)', atalho: 'RNF', nomes: ['rnf', 'requisitos nao funcionais', 'requisitos nao funcionais (rnf)'] },
+];
+// Só valem ao colar. Nome e tipo, só no começo do texto: depois, "Nome: ..." é um requisito comum.
+const PARTE_BACKLOG = { campo: 'backlog', nomes: ['backlog', 'backlog inicial'] };
+const PARTES_INICIO = [
+  { campo: 'nome', nomes: ['projeto', 'nome', 'nome do projeto'] },
+  { campo: 'tipo', nomes: ['tipo', 'tipo de projeto'] },
+];
+const MODELO_HISTORIA = 'Como [quem], quero [o quê] para [benefício].';
+
+const montarFolha = (projeto) =>
+  PARTES.map(({ campo, titulo }) => `${titulo}\n${projeto[campo].trim()}\n`).join('\n');
+
+/** Reconhece "OBJETIVO", "## Objetivo", "2. Objetivo:" e "**Objetivo:** texto na mesma linha". */
+function lerTitulo(linha, partes) {
+  const [, antes, depois] = linha.match(/^([^:]{1,60}):?(.*)$/) ?? [];
+  if (!antes) return null;
+  const nome = antes.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/^[\s#*_]*(\d+[.)]\s*)?[\s*_]*|[\s*_]+$/g, '');
+  const parte = partes.find((p) => p.nomes.includes(nome));
+  return parte && { campo: parte.campo, resto: depois.replace(/^[\s*_]+/, '') };
+}
+
+/** Separa a folha nos campos. O que estiver antes do primeiro título fica em "problema". */
+function separarFolha(folha, partes = PARTES) {
+  const linhas = {};
+  let campo = PARTES[0].campo;
+  for (const linha of folha.split('\n')) {
+    const titulo = lerTitulo(linha, partes);
+    if (titulo) campo = titulo.campo;
+    const conteudo = titulo ? titulo.resto : linha;
+    if (!titulo || conteudo) (linhas[campo] ??= []).push(conteudo);
+  }
+  return Object.fromEntries(partes.map((p) => [p.campo, (linhas[p.campo] ?? []).join('\n').trim()]));
+}
+
+/** Cada linha vira um item. Aceita marcadores, "Título: detalhe" e a cor entre parênteses no fim. */
+function lerItens(lista, urgenciaPadrao) {
+  return lista.split('\n').map((linha) => {
+    let titulo = linha.replace(/^\s*(?:[-*•–]\s+|\d+[.)]\s+)?(?:\[[ xX]?\]\s*)?/, '').trim();
+    const cor = titulo.match(/\s*\((\p{L}+)\)$/u);
+    const urgencia = URGENCIAS.find((u) => u.id.toLowerCase() === cor?.[1].toLowerCase())?.id;
+    if (urgencia) titulo = titulo.slice(0, cor.index);
+    let detalhe = '';
+    const partes = titulo.match(/^([^:]{5,80}):\s+(.+)$/);
+    if (partes && /\S\s+\S/.test(partes[1])) [, titulo, detalhe] = partes; // "RF01: ..." continua inteiro.
+    if (titulo.length > 150) [titulo, detalhe] = [titulo.slice(0, 149) + '…', titulo];
+    return { id: novoId(), titulo, texto: detalhe, urgencia: urgencia ?? urgenciaPadrao };
+  }).filter((item) => item.titulo);
+}
+
+/** Acrescenta ao backlog só o que ainda não está nele e devolve quantos entraram. */
+function juntarAoBacklog(projeto, itens) {
+  const chave = (item) => item.titulo.toLowerCase();
+  const existentes = new Set(projeto.backlog.map(chave));
+  const novos = itens.filter((item) => !existentes.has(chave(item)) && existentes.add(chave(item)));
+  projeto.backlog.push(...novos);
+  return novos.length;
+}
+
+function textoCompleto(projeto) {
+  const partes = PARTES.filter(({ campo }) => projeto[campo].trim())
+    .map(({ campo, titulo }) => `${titulo}\n${projeto[campo].trim()}`);
+  if (projeto.backlog.length) {
+    partes.push('BACKLOG INICIAL\n' + projeto.backlog.map((b) => `- ${b.titulo}${b.texto ? ': ' + b.texto.replace(/\s*\n\s*/g, ' ') : ''} (${b.urgencia})`).join('\n'));
+  }
+  return [`PROJETO: ${projeto.nome}${projeto.tipo ? `\nTIPO: ${projeto.tipo}` : ''}`, ...partes].join('\n\n') + '\n';
+}
+
+async function copiar(conteudo) {
+  try {
+    await navigator.clipboard.writeText(conteudo);
+  } catch {
+    // Alguns navegadores e janelas de pré-visualização bloqueiam a forma moderna.
+    const area = el('textarea', { value: conteudo, style: 'position: fixed; opacity: 0' });
+    const foco = document.activeElement;
+    document.body.append(area);
+    area.select();
+    const copiou = document.execCommand('copy');
+    area.remove();
+    foco?.focus({ preventScroll: true });
+    if (!copiou) return avisar('O navegador não deixou copiar. Selecione o texto e use Ctrl+C.');
+  }
+  avisar('Tudo copiado. Agora é só colar onde quiser.');
+}
+
 function telaConcepcao(projeto) {
-  const controle = (nome, props = {}) => {
-    const no = el(props.linhas ? 'textarea' : 'input', { name: nome, maxlength: props.linhas ? 20000 : 150, rows: props.linhas, placeholder: props.placeholder, value: projeto[nome] });
+  const controle = (nome, placeholder) => {
+    const no = el('input', { name: nome, maxlength: 150, placeholder, value: projeto[nome], autocomplete: 'off' });
     // Salva enquanto digita, para nada se perder ao trocar de aba ou de projeto.
     no.addEventListener('input', () => {
       if (nome === 'nome' && !no.value.trim()) return;
@@ -909,23 +1010,14 @@ function telaConcepcao(projeto) {
     });
     return no;
   };
-  const historias = controle('userStories', { linhas: 4, placeholder: 'Uma história por linha' });
 
   const form = el('form', { class: 'concepcao papel', novalidate: true },
     el('section', {},
-      el('h2', {}, 'Visão geral'),
-      el('div', { class: 'dupla' }, campo('Nome', controle('nome')), campo('Tipo', controle('tipo', { placeholder: 'Ex.: site, aplicativo' }))),
-      campo('Problema que resolve', controle('problema', { linhas: 3 })),
-      campo('Objetivo principal', controle('objetivo', { linhas: 3 })),
-      campo('Público / Personas', controle('personas', { linhas: 3, placeholder: 'Quem vai usar e do que precisa' }))),
-    el('section', {},
-      el('h2', {}, 'Histórias de Usuário'),
-      montadorHistoria(historias),
-      campo('Histórias', historias)),
-    el('section', {},
-      el('h2', {}, 'Requisitos'),
-      campo('Requisitos Funcionais (RF)', controle('requisitosFuncionais', { linhas: 4, placeholder: 'RF01: O sistema deve...' })),
-      campo('Requisitos Não Funcionais (RNF)', controle('requisitosNaoFuncionais', { linhas: 4, placeholder: 'RNF01: A página deve abrir em até 2 segundos' }))),
+      el('div', { class: 'cabeca' },
+        el('h2', {}, 'Sobre o projeto'),
+        botao('Copiar tudo', () => copiar(textoCompleto(projeto)), { foco: 'copiar-tudo' })),
+      el('div', { class: 'dupla' }, campo('Nome', controle('nome')), campo('Tipo', controle('tipo', 'Ex.: site, aplicativo'))),
+      secaoFolha(projeto)),
     secaoBacklog(projeto),
     el('section', { class: 'rodape' },
       el('button', { class: 'botao principal', 'data-foco': 'salvar-projeto' }, 'Salvar projeto'),
@@ -943,72 +1035,130 @@ function telaConcepcao(projeto) {
   return form;
 }
 
-function montadorHistoria(destino) {
-  const entradas = ['Como', 'quero', 'para'].map((rotulo, i) => {
-    const no = el('input', { maxlength: 300, 'data-rascunho': true, placeholder: ['persona', 'ação', 'benefício'][i] });
-    no.addEventListener('keydown', (evento) => {
-      if (evento.key !== 'Enter') return;
-      evento.preventDefault(); // Enter adiciona a história em vez de enviar o formulário.
-      adicionar();
-    });
-    return [campo(rotulo, no), no];
+function secaoFolha(projeto) {
+  const folha = el('textarea', { name: 'folha', class: 'folha', maxlength: 45000, value: montarFolha(projeto), 'aria-label': 'Folha do projeto', 'aria-describedby': 'ajudaFolha' });
+  const atalhos = PARTES.map((parte) => botao(parte.atalho, () => irParaParte(parte)));
+  const marcarAtalhos = () => PARTES.forEach(({ campo, atalho }, i) => {
+    const cheia = projeto[campo].trim() !== '';
+    atalhos[i].classList.toggle('cheia', cheia);
+    atalhos[i].textContent = (cheia ? '✓ ' : '') + atalho;
+    atalhos[i].setAttribute('aria-label', `Ir para ${atalho}, ${cheia ? 'preenchido' : 'vazio'}`);
   });
-  function adicionar() {
-    const vazia = entradas.find(([, no]) => !no.value.trim());
-    if (vazia) {
-      vazia[1].focus();
-      return avisar('Preencha persona, ação e benefício.');
-    }
-    const [persona, acao, beneficio] = entradas.map(([, no]) => no.value.trim());
-    const anterior = destino.value.trimEnd();
-    destino.value = `${anterior}${anterior && '\n'}Como ${persona}, quero ${acao} para ${beneficio}.`;
-    destino.dispatchEvent(new Event('input'));
-    entradas.forEach(([, no]) => (no.value = ''));
-    entradas[0][1].focus();
+
+  /** Seleciona um trecho e rola a página até ele. */
+  function selecionar(inicio, fim = inicio) {
+    // Uma cópia invisível mede a altura do texto até o cursor.
+    const medida = el('textarea', { class: 'folha', style: `position: absolute; visibility: hidden; min-height: 0; height: 0; width: ${folha.offsetWidth}px`, value: folha.value.slice(0, inicio) });
+    folha.after(medida);
+    const altura = medida.scrollHeight;
+    medida.remove();
+    folha.focus({ preventScroll: true });
+    folha.setSelectionRange(inicio, fim);
+    folha.scrollTop = altura - folha.clientHeight / 2;
+    scrollTo({ top: scrollY + folha.getBoundingClientRect().top + altura - folha.scrollTop - innerHeight * 0.4 });
   }
-  return el('div', { class: 'historia' }, entradas.map(([rotulo]) => rotulo), botao('Adicionar', adicionar));
+  function irParaParte({ campo, titulo }) {
+    folha.value = montarFolha(projeto); // Devolve os títulos, caso algum tenha sido apagado.
+    selecionar(folha.value.indexOf(`${titulo}\n`) + titulo.length + 1 + projeto[campo].trim().length);
+  }
+
+  folha.addEventListener('input', () => {
+    Object.assign(projeto, separarFolha(folha.value));
+    marcarAtalhos();
+    gravar();
+  });
+  folha.addEventListener('paste', (evento) => {
+    const linhas = (evento.clipboardData?.getData('text/plain') ?? '').split(/\r\n?|\n/);
+    const partes = [...PARTES, PARTE_BACKLOG];
+    const primeira = linhas.findIndex((linha) => lerTitulo(linha, partes));
+    if (primeira === -1) return; // Texto comum: cola onde está o cursor.
+    evento.preventDefault();
+    // Texto com títulos: cada parte vai para o seu lugar, depois do que já estava escrito.
+    const novas = separarFolha(linhas.slice(primeira).join('\n'), partes);
+    const inicio = linhas.slice(0, primeira).map((linha) => ({ linha, titulo: lerTitulo(linha, PARTES_INICIO) }));
+    novas.tipo = inicio.find(({ titulo }) => titulo?.campo === 'tipo')?.titulo.resto ?? '';
+    const solto = inicio.filter(({ titulo }) => !titulo).map(({ linha }) => linha).join('\n').trim();
+    if (solto) novas.problema = [solto, novas.problema].filter(Boolean).join('\n');
+    const selecaoTotal = folha.selectionStart === 0 && folha.selectionEnd === folha.value.length;
+    for (const { campo } of PARTES) {
+      const atual = selecaoTotal ? '' : projeto[campo].trim();
+      if (novas[campo] && !atual.includes(novas[campo])) projeto[campo] = [atual, novas[campo]].filter(Boolean).join('\n');
+      else projeto[campo] = atual || novas[campo];
+    }
+    if (novas.tipo && !projeto.tipo.trim()) projeto.tipo = novas.tipo.slice(0, 150);
+    const itens = juntarAoBacklog(projeto, lerItens(novas.backlog, URGENCIA_PADRAO));
+    concluir(`Texto separado por assunto${itens ? `, com ${plural(itens, 'item', 'itens')} no backlog` : ''}.`);
+  });
+  marcarAtalhos();
+
+  return el('div', {},
+    el('p', { class: 'ajuda', id: 'ajudaFolha' }, 'Escreva embaixo de cada título ou cole um texto pronto com esses títulos: cada parte vai para o lugar certo.'),
+    el('div', { class: 'atalhos' }, atalhos,
+      botao('+ História', () => {
+        projeto.userStories = [projeto.userStories.trim(), MODELO_HISTORIA].filter(Boolean).join('\n');
+        folha.value = montarFolha(projeto);
+        marcarAtalhos();
+        gravar();
+        const inicio = folha.value.indexOf(PARTES[3].titulo + '\n') + PARTES[3].titulo.length + 1 + projeto.userStories.length - MODELO_HISTORIA.length + 'Como '.length;
+        selecionar(inicio, inicio + '[quem]'.length);
+      })),
+    folha);
 }
+
+/** Cinco bolinhas de cor. O nome da escolhida aparece ao lado, para não depender só da cor. */
+function bolinhas(grupo, atual, rotulo, aoEscolher) {
+  const nome = el('output', {}, atual);
+  return el('div', { class: 'bolinhas', role: 'radiogroup', 'aria-label': rotulo }, URGENCIAS.map((u) =>
+    el('label', { title: `${u.id}: ${u.nome}` },
+      el('input', {
+        type: 'radio', class: 'cor-' + u.id.toLowerCase(), name: grupo, value: u.id, checked: u.id === atual, 'aria-label': `${u.id}: ${u.nome}`,
+        onchange: () => { nome.textContent = u.id; aoEscolher(u.id); },
+      }))), nome);
+}
+
+let corNovosItens = URGENCIA_PADRAO;
 
 function secaoBacklog(projeto) {
   const pendentes = projeto.backlog.filter((b) => !noKanban(b.id));
-  const novo = el('input', { maxlength: 150, placeholder: 'O que precisa ser feito?', 'aria-label': 'Novo item do backlog', 'data-foco': 'novo-item', 'data-rascunho': true, autocomplete: 'off' });
+  const lista = el('textarea', { rows: 4, maxlength: 20000, placeholder: 'Criar a tela de login\nTestar no celular\nPublicar o site', 'data-foco': 'novo-item', 'data-rascunho': true });
   const adicionar = () => {
-    const titulo = novo.value.trim();
-    novo.focus();
-    if (!titulo) return;
-    projeto.backlog.push({ id: novoId(), titulo, texto: '', urgencia: URGENCIA_PADRAO });
-    concluir();
+    lista.focus();
+    const itens = lerItens(lista.value, corNovosItens);
+    if (itens.length === 0) return avisar('Escreva ao menos uma tarefa.');
+    const novos = juntarAoBacklog(projeto, itens);
+    const repetidos = itens.length - novos;
+    concluir(plural(novos, 'item adicionado', 'itens adicionados') + (repetidos ? ` (${plural(repetidos, 'repetido ignorado', 'repetidos ignorados')}).` : '.'));
   };
-  novo.addEventListener('keydown', (evento) => {
-    if (evento.key !== 'Enter') return;
+  lista.addEventListener('keydown', (evento) => {
+    if (evento.key !== 'Enter' || !(evento.ctrlKey || evento.metaKey)) return;
     evento.preventDefault();
     adicionar();
   });
 
   return el('section', {},
     el('h2', {}, 'Backlog Inicial'),
-    el('p', { class: 'ajuda' }, 'Liste as primeiras tarefas, escolha a cor de cada uma e envie todas de uma vez.'),
-    el('ul', { class: 'backlog' }, projeto.backlog.map((item) =>
+    el('div', { class: 'novo-item' },
+      campo('Escreva ou cole suas tarefas, uma por linha', lista),
+      el('div', { class: 'linha' },
+        bolinhas('cor-novos', corNovosItens, 'Cor das novas tarefas', (cor) => { corNovosItens = cor; }),
+        botao('Adicionar à lista', adicionar))),
+    projeto.backlog.length > 0 && el('ul', { class: 'backlog' }, projeto.backlog.map((item) =>
       el('li', {},
-        el('span', { class: 'nome' }, item.titulo),
+        el('span', { class: 'nome' }, item.titulo, item.texto && el('small', {}, item.texto)),
         noKanban(item.id)
           ? el('span', { class: 'selo' }, '✓ No Kanban')
-          : el('select', {
-              'aria-label': `Urgência de ${item.titulo}`,
-              onchange: (evento) => { item.urgencia = evento.target.value; gravar(); },
-            }, opcoes(URGENCIAS, item.urgencia, (u) => `${u.id}: ${u.nome}`)),
+          : bolinhas('cor-' + item.id, item.urgencia, `Cor de ${item.titulo}`, (cor) => { item.urgencia = cor; gravar(); }),
         botao('Remover', () => {
           projeto.backlog = projeto.backlog.filter((b) => b.id !== item.id);
           concluir('Item removido do backlog.');
         }, { 'aria-label': `Remover ${item.titulo} do backlog` })))),
-    el('div', { class: 'novo-item' }, novo, botao('Adicionar', adicionar)),
-    el('div', { class: 'linha', style: 'margin-top: 1rem' },
-      botao('Enviar Backlog para o Kanban', () => {
+    pendentes.length > 0 && el('div', { class: 'linha' },
+      botao(`Enviar ${plural(pendentes.length, 'item', 'itens')} para o Kanban`, () => {
         pendentes.forEach((item) => criarTarefa({ ...item, projetoId: projeto.id }));
         tela.aba = 'kanban';
         gravarTela();
         concluir(plural(pendentes.length, 'item enviado', 'itens enviados') + ' para o Kanban.');
-      }, { classe: 'principal', disabled: pendentes.length === 0 })));
+      }, { classe: 'principal' })));
 }
 
 // ----- Quadro Kanban -----
