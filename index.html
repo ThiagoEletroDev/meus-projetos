@@ -1282,14 +1282,24 @@ function postit(tarefa) {
 
 // ----- Feedbacks -----
 //
-// Os comentários são lidos da planilha de cada projeto e ficam só na memória. A marca de lido vai para
-// a coluna "Situação". Enquanto a planilha não a aceita, ela fica guardada neste navegador.
+// Os comentários são lidos da planilha de cada projeto e ficam só na memória. A mudança de situação vai
+// para a planilha. Enquanto ela não confirma a gravação, a mudança fica guardada neste navegador.
 
 let feedbacks = {}; // { idDoProjeto: { estado, lista, erro, lidoEm } }
-let filtroFeedback = { tipo: '', soNovos: false };
+let filtroFeedback = { tipo: '', situacao: '' };
+
+// Os nomes são os da coluna "Situação" da planilha. A lista principal mostra tudo o que não foi resolvido.
+const FILTROS_SITUACAO = [
+  { id: '', nome: 'Em aberto', aceita: (f) => f.situacao !== 'Resolvido' },
+  { id: 'Novo', nome: 'Novos', aceita: (f) => f.situacao === 'Novo' },
+  { id: 'Em análise', nome: 'Em análise', aceita: (f) => f.situacao === 'Em análise' },
+  { id: 'Resolvido', nome: 'Resolvidos', aceita: (f) => f.situacao === 'Resolvido' },
+];
 
 const feedbacksDe = (projeto) => feedbacks[projeto?.id] ?? {};
 const ehNovo = (f) => f.situacao === 'Novo';
+// Os primeiros post-its criados a partir de feedbacks usavam o ID sem o "fb-".
+const tarefaDoFeedback = (f) => dados.tarefas.find((t) => t.id === 'fb-' + f.id || t.id === f.id);
 const pinFeedback = () => sessionStorage.getItem(CHAVES.pinFeedback);
 
 /** Marcas ainda não gravadas na planilha: { idDoFeedback: { de, para } } */
@@ -1305,6 +1315,7 @@ function normalizarFeedback(bruto) {
     .map((nome) => [nome, texto(bruto?.[nome]).trim()]));
   const semAcento = f.tipo.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   f.situacao ||= 'Novo';
+  if (f.situacao === 'Lido') f.situacao = 'Em análise'; // Nome usado na primeira versão desta aba.
   f.categoria = TIPOS_FEEDBACK.find((t) => t.busca.test(semAcento));
   f.digitado = !f.id; // Linha escrita à mão, sem ID: a planilha não tem como localizá-la depois.
   if (f.digitado) f.id = 'manual-' + [...`${f.data}|${f.nome}|${f.mensagem}`].reduce((h, c) => (Math.imul(h, 31) + c.codePointAt(0)) >>> 0, 7).toString(36);
@@ -1371,6 +1382,7 @@ function aplicarLidos(lista) {
   for (const f of lista) {
     const marca = lidos[f.id];
     if (!marca) continue;
+    if (marca.para === 'Lido') marca.para = 'Em análise';
     if (f.situacao === marca.de) f.situacao = marca.para;
     else delete lidos[f.id];
   }
@@ -1434,26 +1446,28 @@ function telaFeedbacks(projeto) {
       el('p', { class: 'dica', role: 'status' }, erro || 'Buscando os feedbacks na planilha...'));
   }
 
-  const { tipo, soNovos } = filtroFeedback;
-  const total = (id) => lista.filter((f) => f.categoria.id === id).length;
+  const { tipo, situacao } = filtroFeedback;
+  const daSituacao = lista.filter(FILTROS_SITUACAO.find((s) => s.id === situacao).aceita);
+  const total = (id) => daSituacao.filter((f) => f.categoria.id === id).length;
   const filtrar = (mudanca) => { Object.assign(filtroFeedback, mudanca); desenhar(); };
   const filtro = (id, nome, quantos) =>
     botao(`${nome} (${quantos})`, () => filtrar({ tipo: id }), { foco: 'filtro-' + id, 'aria-pressed': String(tipo === id) });
-  const visiveis = lista.filter((f) => (!tipo || f.categoria.id === tipo) && (!soNovos || ehNovo(f)));
+  const visiveis = daSituacao.filter((f) => !tipo || f.categoria.id === tipo);
   const lidos = lerLidos();
   const soAqui = enviandoLidos ? 0 : lista.filter((f) => lidos[f.id]).length;
 
   return el('div', {},
     el('div', { class: 'ferramentas' },
-      el('div', { class: 'filtros', role: 'group', 'aria-label': 'Filtrar por tipo' },
-        filtro('', 'Todos', lista.length),
-        TIPOS_FEEDBACK.filter((t) => t.id !== 'outros' || total('outros') || tipo === 'outros').map((t) => filtro(t.id, t.varios, total(t.id)))),
-      el('label', {},
-        el('input', { type: 'checkbox', checked: soNovos, 'data-foco': 'so-novos', onchange: (e) => filtrar({ soNovos: e.target.checked }) }),
-        'Só os novos'),
+      el('div', { class: 'filtros', role: 'group', 'aria-label': 'Filtrar por situação' },
+        FILTROS_SITUACAO.map((s) => botao(`${s.nome} (${lista.filter(s.aceita).length})`, () => filtrar({ situacao: s.id }),
+          { foco: 'situacao-' + s.id, 'aria-pressed': String(situacao === s.id) }))),
       atualizar),
+    el('div', { class: 'ferramentas' },
+      el('div', { class: 'filtros', role: 'group', 'aria-label': 'Filtrar por tipo' },
+        filtro('', 'Todos os tipos', daSituacao.length),
+        TIPOS_FEEDBACK.filter((t) => t.id !== 'outros' || total('outros') || tipo === 'outros').map((t) => filtro(t.id, t.varios, total(t.id))))),
     erro && el('p', { class: 'nota', role: 'status' }, erro),
-    soAqui > 0 && el('p', { class: 'nota' }, `${plural(soAqui, 'marcação guardada', 'marcações guardadas')} só neste navegador, porque a planilha ainda não confirmou a gravação.`),
+    soAqui > 0 && el('p', { class: 'nota' }, `${plural(soAqui, 'mudança de situação guardada', 'mudanças de situação guardadas')} só neste navegador, porque a planilha ainda não confirmou a gravação.`),
     visiveis.length
       ? el('ul', { class: 'lista feedbacks' }, visiveis.map((f) => cartaoFeedback(projeto, f)))
       : el('p', { class: 'dica' }, lista.length ? 'Nenhum feedback com este filtro.' : 'Nenhum feedback recebido ainda.'));
@@ -1461,10 +1475,14 @@ function telaFeedbacks(projeto) {
 
 function cartaoFeedback(projeto, f) {
   const nomeTipo = f.categoria.nome || f.tipo || 'Sem tipo';
-  const tarefa = dados.tarefas.find((t) => t.id === f.id);
+  const tarefa = tarefaDoFeedback(f);
   const autor = f.nome || 'Sem nome';
   const origem = [f.pagina && `Página ${f.pagina}`, f.versao && `Versão ${f.versao}`, f.aparelho].filter(Boolean).join(' · ');
   const resumo = f.mensagem.replace(/\s+/g, ' ');
+  const mudar = (rotulo, para, aviso) => botao(rotulo, () => {
+    marcarFeedback(projeto, f, para);
+    avisar(aviso);
+  }, { foco: `${para}-${f.id}`, 'aria-label': `${rotulo}: feedback de ${autor}` });
 
   return el('li', { class: `postit cor-${f.categoria.cor}` },
     el('div', { class: 'cabeca' },
@@ -1475,20 +1493,22 @@ function cartaoFeedback(projeto, f) {
     el('p', { class: 'texto' }, f.mensagem),
     origem && el('p', { class: 'detalhe', style: 'margin-top: .5rem' }, origem),
     el('div', { class: 'linha' },
-      !f.digitado && ['Novo', 'Lido'].includes(f.situacao) && botao(ehNovo(f) ? 'Marcar como lido' : 'Marcar como novo',
-        () => marcarFeedback(projeto, f, ehNovo(f) ? 'Lido' : 'Novo'), { foco: 'lido-' + f.id, 'aria-label': `${ehNovo(f) ? 'Marcar como lido' : 'Marcar como novo'}: feedback de ${autor}` }),
+      !f.digitado && ehNovo(f) && mudar('Em análise', 'Em análise', 'Feedback em análise.'),
+      !f.digitado && (f.situacao === 'Resolvido'
+        ? mudar('Reabrir', 'Em análise', 'Feedback reaberto, em análise.')
+        : mudar('Resolvido', 'Resolvido', 'Feedback resolvido. Ele fica no filtro Resolvidos.')),
       tarefa
         ? el('span', { class: 'detalhe empurra' }, `✓ No Kanban: ${COLUNAS.find((c) => c.id === tarefa.coluna).nome}`)
-        : botao('Virar post-it', () => janelaTarefa({
+        : botao('Criar post-it', () => janelaTarefa({
           inicial: {
-            id: f.id,
+            id: 'fb-' + f.id,
             titulo: resumo.length > 80 ? resumo.slice(0, 79) + '…' : resumo,
             texto: `${f.mensagem}\n\nOrigem: feedback (${nomeTipo}) de ${dataFeedback(f.data)}${f.versao ? `, versão ${f.versao}` : ''}.`,
             urgencia: f.categoria.urgencia,
           },
           aviso: 'Feedback enviado para o Backlog do Kanban.',
-          aoCriar: () => { if (ehNovo(f)) marcarFeedback(projeto, f, 'Lido'); },
-        }), { classe: 'empurra', foco: 'postit-' + f.id, 'aria-label': `Virar post-it: feedback de ${autor}` })));
+          aoCriar: () => { if (ehNovo(f)) marcarFeedback(projeto, f, 'Em análise'); },
+        }), { classe: 'empurra', foco: 'postit-' + f.id, 'aria-label': `Criar post-it: feedback de ${autor}` })));
 }
 
 function pedirPinFeedback(projeto, erro) {
