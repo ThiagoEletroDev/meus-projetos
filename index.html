@@ -220,6 +220,19 @@ textarea { display: block; min-height: 5.5rem; resize: vertical; field-sizing: c
 .cor-vermelho { background: var(--vermelho); }
 .postit.cor-vermelho, .cor.cor-vermelho { color: #fff; }
 
+/* ===== FEEDBACKS ===== */
+.filtros { display: flex; flex-wrap: wrap; gap: .4rem; }
+.filtros .botao[aria-pressed='true'] { border-color: var(--giz); color: var(--fundo-base); background: var(--giz); font-weight: 600; }
+.feedbacks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: .9rem; align-items: start; }
+.feedbacks .cabeca { margin-bottom: .4rem; }
+.feedbacks .autor { font-weight: 700; }
+.feedbacks .detalhe { font-weight: 400; }
+.cor-neutro { background: #e9e6da; }
+.nota { margin-bottom: 1rem; color: var(--giz-suave); font-size: .9rem; }
+.pin-feedback { max-width: 26rem; padding: 1.5rem; }
+.pin-feedback h2 { margin-bottom: .5rem; font-size: 1.15rem; }
+.pin-feedback .ajuda { margin-bottom: 1rem; }
+
 /* ===== JANELAS ===== */
 dialog { width: min(34rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); padding: 1.5rem; border: 1px solid var(--papel-linha); overflow-y: auto; }
 dialog::backdrop { background: rgb(0 0 0 / .6); }
@@ -325,9 +338,26 @@ const ABAS = [
   { id: 'ideias', nome: 'Banco de Ideias' },
   { id: 'concepcao', nome: 'Concepção e Requisitos' },
   { id: 'kanban', nome: 'Quadro Kanban' },
+  { id: 'feedbacks', nome: 'Feedbacks' },
 ];
 
-const CHAVES = { dados: 'kanban.dados', tela: 'kanban.tela', tema: 'kanban.tema', pin: 'kanban.pin', pendentes: 'kanban.pendentes', nuvem: 'kanban.nuvem' };
+// De onde vêm os feedbacks de cada projeto: id do projeto e endereço do Apps Script da planilha dele.
+// Para ligar outro projeto, acrescente uma linha. O PIN nunca fica aqui.
+const FONTES_FEEDBACK = {
+  // Painel_de_vistorias, planilha "Feedbacks_appvistoria"
+  '749bd01a-5b58-4ce1-99cf-c019ecff37e8': 'https://script.google.com/macros/s/AKfycbwGQOPjaeZRCqWPDtDbg5dy2-o2wb7eCTmnGY-SYEkIOjQ2wlIKONTzMuQ6tLZ6b7b4/exec',
+};
+
+// "cor" é a do cartão; "urgencia" é a sugerida quando o feedback vira post-it.
+const TIPOS_FEEDBACK = [
+  { id: 'elogio', nome: 'Elogio', varios: 'Elogios', cor: 'verde', urgencia: 'Azul', busca: /elogio/ },
+  { id: 'critica', nome: 'Crítica', varios: 'Críticas', cor: 'laranja', urgencia: 'Amarelo', busca: /critica|reclama/ },
+  { id: 'sugestao', nome: 'Sugestão', varios: 'Sugestões', cor: 'azul', urgencia: 'Verde', busca: /sugest/ },
+  { id: 'erro', nome: 'Erro', varios: 'Erros', cor: 'vermelho', urgencia: 'Laranja', busca: /erro|problema|falha/ },
+  { id: 'outros', nome: '', varios: 'Outros', cor: 'neutro', urgencia: 'Verde', busca: /^/ },
+];
+
+const CHAVES = { dados: 'kanban.dados', tela: 'kanban.tela', tema: 'kanban.tema', pin: 'kanban.pin', pendentes: 'kanban.pendentes', nuvem: 'kanban.nuvem', pinFeedback: 'kanban.pinFeedback', lidos: 'kanban.feedbacks.pendentes' };
 const TIPOS = ['projetos', 'ideias', 'tarefas'];
 
 // Mesmos nomes das colunas da planilha.
@@ -764,7 +794,7 @@ function janelaProjeto() {
 }
 
 /** Serve para criar, editar e transformar uma ideia em post-it. */
-function janelaTarefa({ tarefa, inicial = {}, coluna }) {
+function janelaTarefa({ tarefa, inicial = {}, coluna, aviso = 'Ideia enviada para o Kanban.', aoCriar }) {
   const base = tarefa ?? { titulo: '', texto: '', urgencia: URGENCIA_PADRAO, ...inicial };
   const escolheProjeto = !tarefa && !inicial.id && tela.todos;
   abrirJanela({
@@ -785,7 +815,8 @@ function janelaTarefa({ tarefa, inicial = {}, coluna }) {
         return concluir('Post-it salvo.');
       }
       criarTarefa({ projetoId: tela.projetoId, coluna, id: inicial.id, ...valores });
-      concluir(inicial.id ? 'Ideia enviada para o Kanban.' : 'Post-it criado.');
+      aoCriar?.();
+      concluir(inicial.id ? aviso : 'Post-it criado.');
     },
   });
 }
@@ -815,16 +846,23 @@ function desenhar() {
   const projeto = projetoAtual();
 
   desenharBarra();
-  $('abas').hidden = !projeto;
-  $('abas').replaceChildren(...ABAS.map((aba) =>
-    el('button', { type: 'button', class: 'aba', 'data-foco': 'aba-' + aba.id, 'aria-current': aba.id === tela.aba && 'page', onclick: () => irPara({ aba: aba.id }) }, aba.nome)));
+  desenharAbas(projeto);
 
-  const telas = { ideias: telaIdeias, concepcao: telaConcepcao, kanban: telaKanban };
+  const telas = { ideias: telaIdeias, concepcao: telaConcepcao, kanban: telaKanban, feedbacks: telaFeedbacks };
   $('conteudo').replaceChildren(projeto ? telas[tela.aba](projeto) : telaVazia());
 
   const quadro = document.querySelector('.quadro');
   if (quadro && rolagem) quadro.scrollLeft = rolagem;
   if (foco) document.querySelector(`[data-foco="${CSS.escape(foco)}"]`)?.focus({ preventScroll: true });
+  garantirFeedbacks();
+}
+
+function desenharAbas(projeto) {
+  const novos = feedbacksDe(projeto).lista?.filter(ehNovo).length;
+  $('abas').hidden = !projeto;
+  $('abas').replaceChildren(...ABAS.map((aba) =>
+    el('button', { type: 'button', class: 'aba', 'data-foco': 'aba-' + aba.id, 'aria-current': aba.id === tela.aba && 'page', onclick: () => irPara({ aba: aba.id }) },
+      aba.nome + (aba.id === 'feedbacks' && novos ? ` (${plural(novos, 'novo', 'novos')})` : ''))));
 }
 
 function irPara(mudanca) {
@@ -1242,6 +1280,237 @@ function postit(tarefa) {
   return no;
 }
 
+// ----- Feedbacks -----
+//
+// Os comentários são lidos da planilha de cada projeto e ficam só na memória. A marca de lido vai para
+// a coluna "Situação". Enquanto a planilha não a aceita, ela fica guardada neste navegador.
+
+let feedbacks = {}; // { idDoProjeto: { estado, lista, erro, lidoEm } }
+let filtroFeedback = { tipo: '', soNovos: false };
+
+const feedbacksDe = (projeto) => feedbacks[projeto?.id] ?? {};
+const ehNovo = (f) => f.situacao === 'Novo';
+const pinFeedback = () => sessionStorage.getItem(CHAVES.pinFeedback);
+
+/** Marcas ainda não gravadas na planilha: { idDoFeedback: { de, para } } */
+function lerLidos() {
+  try { return JSON.parse(localStorage.getItem(CHAVES.lidos)) ?? {}; } catch { return {}; }
+}
+function gravarLidos(lidos) {
+  try { localStorage.setItem(CHAVES.lidos, JSON.stringify(lidos)); } catch {}
+}
+
+function normalizarFeedback(bruto) {
+  const f = Object.fromEntries(['id', 'data', 'situacao', 'tipo', 'nome', 'mensagem', 'pagina', 'versao', 'aparelho']
+    .map((nome) => [nome, texto(bruto?.[nome]).trim()]));
+  const semAcento = f.tipo.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  f.situacao ||= 'Novo';
+  f.categoria = TIPOS_FEEDBACK.find((t) => t.busca.test(semAcento));
+  f.digitado = !f.id; // Linha escrita à mão, sem ID: a planilha não tem como localizá-la depois.
+  if (f.digitado) f.id = 'manual-' + [...`${f.data}|${f.nome}|${f.mensagem}`].reduce((h, c) => (Math.imul(h, 31) + c.codePointAt(0)) >>> 0, 7).toString(36);
+  return f;
+}
+
+async function chamarFeedback(url, corpo) {
+  try {
+    const chamada = corpo
+      ? fetch(url, { method: 'POST', body: JSON.stringify(corpo), signal: AbortSignal.timeout(45000) })
+      : fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(45000) });
+    return await (await chamada).json();
+  } catch {
+    return { ok: false, erro: 'rede' };
+  }
+}
+
+/** Lê a planilha do projeto. Sem PIN informado, tenta o do próprio sistema, que pode ser o mesmo. */
+async function carregarFeedbacks(projeto, pinDigitado) {
+  const url = FONTES_FEEDBACK[projeto?.id];
+  const sessao = pinSalvo();
+  if (!url || !sessao || feedbacksDe(projeto).estado === 'carregando') return;
+  const pin = pinDigitado ?? pinFeedback() ?? sessao;
+  const registro = feedbacks[projeto.id] = { ...feedbacksDe(projeto), estado: 'carregando', erro: '' };
+  redesenharFeedbacks(projeto);
+
+  const resposta = await chamarFeedback(`${url}?acao=listar&pin=${encodeURIComponent(pin)}`);
+  if (pinSalvo() !== sessao || feedbacks[projeto.id] !== registro) return; // Foi bloqueado durante a leitura.
+  registro.lidoEm = Date.now();
+  if (resposta.ok && Array.isArray(resposta.feedbacks)) {
+    sessionStorage.setItem(CHAVES.pinFeedback, pin);
+    const quando = (f) => Date.parse(f.data) || 0;
+    registro.lista = resposta.feedbacks.map(normalizarFeedback).filter((f) => f.mensagem).sort((a, b) => quando(b) - quando(a));
+    registro.estado = 'pronto';
+    aplicarLidos(registro.lista);
+    enviarLidos(projeto);
+  } else if (resposta.erro === 'pin') {
+    sessionStorage.removeItem(CHAVES.pinFeedback);
+    registro.estado = 'pin';
+    registro.erro = pinDigitado ? 'PIN incorreto.' : '';
+  } else {
+    registro.estado = 'erro';
+    registro.erro = resposta.erro === 'bloqueado'
+      ? 'Muitas tentativas com PIN errado. Espere 10 minutos e tente de novo.'
+      : 'Não foi possível ler a planilha de feedbacks. Verifique sua internet e tente de novo.';
+  }
+  redesenharFeedbacks(projeto);
+}
+
+/** Atualiza só o que depende dos feedbacks, sem atrapalhar quem está escrevendo em outra aba. */
+function redesenharFeedbacks(projeto) {
+  if (tela.projetoId !== projeto.id || $('sistema').hidden) return;
+  if (tela.aba === 'feedbacks') desenhar();
+  else {
+    const foco = document.activeElement?.dataset?.foco;
+    desenharAbas(projeto);
+    if (foco?.startsWith('aba-')) document.querySelector(`[data-foco="${foco}"]`)?.focus({ preventScroll: true });
+  }
+}
+
+/** Se a situação mudou na planilha depois da marca, vale a da planilha. */
+function aplicarLidos(lista) {
+  const lidos = lerLidos();
+  for (const f of lista) {
+    const marca = lidos[f.id];
+    if (!marca) continue;
+    if (f.situacao === marca.de) f.situacao = marca.para;
+    else delete lidos[f.id];
+  }
+  gravarLidos(lidos);
+}
+
+let enviandoLidos = false;
+
+async function enviarLidos(projeto) {
+  if (enviandoLidos) return;
+  enviandoLidos = true;
+  const tentados = new Set();
+  try {
+    while (pinFeedback()) {
+      const f = feedbacksDe(projeto).lista?.find(({ id }) => lerLidos()[id] && !tentados.has(id + lerLidos()[id].para));
+      if (!f) break;
+      const { para } = lerLidos()[f.id];
+      tentados.add(f.id + para);
+      const resposta = await chamarFeedback(FONTES_FEEDBACK[projeto.id], { acao: 'situacao', pin: pinFeedback(), id: f.id, situacao: para });
+      if (!resposta.ok) break; // Continua guardada neste navegador e é reenviada na próxima leitura.
+      const lidos = lerLidos();
+      if (lidos[f.id]?.para === para) delete lidos[f.id];
+      else if (lidos[f.id]) lidos[f.id].de = para; // Mudou durante o envio: a nova marca vai em seguida.
+      gravarLidos(lidos);
+    }
+  } finally {
+    enviandoLidos = false;
+  }
+  redesenharFeedbacks(projeto);
+}
+
+function marcarFeedback(projeto, f, para) {
+  if (f.digitado || f.situacao === para) return;
+  const lidos = lerLidos();
+  const de = lidos[f.id]?.de ?? f.situacao;
+  if (de === para && !enviandoLidos) delete lidos[f.id];
+  else lidos[f.id] = { de, para };
+  gravarLidos(lidos);
+  f.situacao = para;
+  redesenharFeedbacks(projeto);
+  enviarLidos(projeto);
+}
+
+function dataFeedback(data) {
+  const lida = new Date(data);
+  return isNaN(lida) ? data || 'Sem data' : lida.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+}
+
+function telaFeedbacks(projeto) {
+  if (!FONTES_FEEDBACK[projeto.id]) {
+    return el('p', { class: 'dica' }, 'Este projeto ainda não tem uma planilha de feedbacks ligada. Quando tiver, os comentários aparecem aqui.');
+  }
+  const { estado, lista, erro } = feedbacksDe(projeto);
+  if (estado === 'pin') return pedirPinFeedback(projeto, erro);
+
+  const atualizar = botao(estado === 'carregando' ? 'Atualizando...' : 'Atualizar', () => carregarFeedbacks(projeto),
+    { foco: 'atualizar-feedbacks', 'aria-disabled': estado === 'carregando' && 'true' });
+  if (!lista) {
+    return el('div', {},
+      el('div', { class: 'ferramentas' }, atualizar),
+      el('p', { class: 'dica', role: 'status' }, erro || 'Buscando os feedbacks na planilha...'));
+  }
+
+  const { tipo, soNovos } = filtroFeedback;
+  const total = (id) => lista.filter((f) => f.categoria.id === id).length;
+  const filtrar = (mudanca) => { Object.assign(filtroFeedback, mudanca); desenhar(); };
+  const filtro = (id, nome, quantos) =>
+    botao(`${nome} (${quantos})`, () => filtrar({ tipo: id }), { foco: 'filtro-' + id, 'aria-pressed': String(tipo === id) });
+  const visiveis = lista.filter((f) => (!tipo || f.categoria.id === tipo) && (!soNovos || ehNovo(f)));
+  const lidos = lerLidos();
+  const soAqui = enviandoLidos ? 0 : lista.filter((f) => lidos[f.id]).length;
+
+  return el('div', {},
+    el('div', { class: 'ferramentas' },
+      el('div', { class: 'filtros', role: 'group', 'aria-label': 'Filtrar por tipo' },
+        filtro('', 'Todos', lista.length),
+        TIPOS_FEEDBACK.filter((t) => t.id !== 'outros' || total('outros') || tipo === 'outros').map((t) => filtro(t.id, t.varios, total(t.id)))),
+      el('label', {},
+        el('input', { type: 'checkbox', checked: soNovos, 'data-foco': 'so-novos', onchange: (e) => filtrar({ soNovos: e.target.checked }) }),
+        'Só os novos'),
+      atualizar),
+    erro && el('p', { class: 'nota', role: 'status' }, erro),
+    soAqui > 0 && el('p', { class: 'nota' }, `${plural(soAqui, 'marcação guardada', 'marcações guardadas')} só neste navegador, porque a planilha ainda não confirmou a gravação.`),
+    visiveis.length
+      ? el('ul', { class: 'lista feedbacks' }, visiveis.map((f) => cartaoFeedback(projeto, f)))
+      : el('p', { class: 'dica' }, lista.length ? 'Nenhum feedback com este filtro.' : 'Nenhum feedback recebido ainda.'));
+}
+
+function cartaoFeedback(projeto, f) {
+  const nomeTipo = f.categoria.nome || f.tipo || 'Sem tipo';
+  const tarefa = dados.tarefas.find((t) => t.id === f.id);
+  const autor = f.nome || 'Sem nome';
+  const origem = [f.pagina && `Página ${f.pagina}`, f.versao && `Versão ${f.versao}`, f.aparelho].filter(Boolean).join(' · ');
+  const resumo = f.mensagem.replace(/\s+/g, ' ');
+
+  return el('li', { class: `postit cor-${f.categoria.cor}` },
+    el('div', { class: 'cabeca' },
+      el('span', { class: 'selo' }, nomeTipo),
+      el('span', { class: 'detalhe' }, f.situacao)),
+    el('p', { class: 'autor' }, autor),
+    el('p', { class: 'detalhe' }, dataFeedback(f.data)),
+    el('p', { class: 'texto' }, f.mensagem),
+    origem && el('p', { class: 'detalhe', style: 'margin-top: .5rem' }, origem),
+    el('div', { class: 'linha' },
+      !f.digitado && ['Novo', 'Lido'].includes(f.situacao) && botao(ehNovo(f) ? 'Marcar como lido' : 'Marcar como novo',
+        () => marcarFeedback(projeto, f, ehNovo(f) ? 'Lido' : 'Novo'), { foco: 'lido-' + f.id, 'aria-label': `${ehNovo(f) ? 'Marcar como lido' : 'Marcar como novo'}: feedback de ${autor}` }),
+      tarefa
+        ? el('span', { class: 'detalhe empurra' }, `✓ No Kanban: ${COLUNAS.find((c) => c.id === tarefa.coluna).nome}`)
+        : botao('Virar post-it', () => janelaTarefa({
+          inicial: {
+            id: f.id,
+            titulo: resumo.length > 80 ? resumo.slice(0, 79) + '…' : resumo,
+            texto: `${f.mensagem}\n\nOrigem: feedback (${nomeTipo}) de ${dataFeedback(f.data)}${f.versao ? `, versão ${f.versao}` : ''}.`,
+            urgencia: f.categoria.urgencia,
+          },
+          aviso: 'Feedback enviado para o Backlog do Kanban.',
+          aoCriar: () => { if (ehNovo(f)) marcarFeedback(projeto, f, 'Lido'); },
+        }), { classe: 'empurra', foco: 'postit-' + f.id, 'aria-label': `Virar post-it: feedback de ${autor}` })));
+}
+
+function pedirPinFeedback(projeto, erro) {
+  const pin = el('input', { type: 'password', name: 'pin', autocomplete: 'off', required: true, 'data-rascunho': true, 'data-foco': 'pin-feedback', 'aria-describedby': 'erroPinFeedback' });
+  const form = el('form', { class: 'papel pin-feedback' },
+    el('h2', {}, 'PIN dos feedbacks'),
+    el('p', { class: 'ajuda' }, 'Use o PIN da Área do Criador, guardado no Apps Script da planilha de feedbacks. Ele vale até você bloquear ou fechar esta página.'),
+    campo('PIN', pin),
+    el('p', { id: 'erroPinFeedback', class: 'erro', role: 'alert' }, erro),
+    el('button', { class: 'botao principal' }, 'Ver feedbacks'));
+  form.addEventListener('submit', (evento) => {
+    evento.preventDefault();
+    if (pin.value.trim()) carregarFeedbacks(projeto, pin.value.trim());
+  });
+  return form;
+}
+
+/** Primeira leitura do projeto aberto. As seguintes vêm do botão Atualizar ou da volta à página. */
+function garantirFeedbacks() {
+  if (!$('sistema').hidden && !feedbacksDe(projetoAtual()).estado) carregarFeedbacks(projetoAtual());
+}
+
 // ===== BACKUP =====
 
 function exportar() {
@@ -1350,6 +1619,9 @@ $('tema').addEventListener('click', () => {
 });
 $('bloquear').addEventListener('click', () => {
   sessionStorage.removeItem(CHAVES.pin);
+  sessionStorage.removeItem(CHAVES.pinFeedback);
+  feedbacks = {};
+  $('conteudo').replaceChildren();
   mostrarSistema(false);
 });
 $('sinc').addEventListener('click', atualizarDaNuvem);
@@ -1357,7 +1629,10 @@ $('sinc').addEventListener('click', atualizarDaNuvem);
 addEventListener('online', () => sincronizar());
 // Ao voltar para a página, traz o que mudou nos outros aparelhos.
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && Date.now() - ultimaLeitura > 30000) atualizarDaNuvem();
+  if (document.hidden) return;
+  if (Date.now() - ultimaLeitura > 30000) atualizarDaNuvem();
+  const { estado, lidoEm } = feedbacksDe(projetoAtual());
+  if (estado === 'pronto' && Date.now() - lidoEm > 30000 && !editando()) carregarFeedbacks(projetoAtual());
 });
 addEventListener('beforeunload', (evento) => {
   if (pinSalvo() && !filaVazia()) evento.preventDefault(); // O navegador pergunta antes de sair.
